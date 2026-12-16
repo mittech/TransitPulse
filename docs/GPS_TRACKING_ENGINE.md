@@ -15,16 +15,16 @@ flowchart TD
     C -->|Invalid| R3["400 Validation Error"]
     C -->|Valid| D{"Check Redis Dedup Key<br/>tp:ingest:dedup:deviceId:seq"}
     D -->|Exists| R4["200 OK: duplicate_ignored"]
-    D -->|New| E["Set Dedup Key (TTL 300s) + Read tp:bus:live:busId"]
-    E --> F{"Is recordedAt < live.lastRecordedAt<br/>OR (equal timestamp & seq <= live.seq)?"}
-    F -->|Yes: Out-of-Order| G["Insert telemetry_points (is_out_of_order = true)"]
+    D -->|New| E["Set Dedup Key (TTL 300s; rollback DEL on DB error)"]
+    E --> F{"Monotonic Check inside Lua<br/>(with TS fast pre-check)"}
+    F -->|Stale / -1: Out-of-Order| G["Insert telemetry_points (is_out_of_order = true)"]
     G --> H{"DB Unique Constraint<br/>(device_id, recorded_at) Conflict?"}
     H -->|Yes| R4
     H -->|No| R5["202 Accepted: out_of_order_archived<br/>(Live Redis state & H3 NOT regressed)"]
-    F -->|No: In-Order| I["Compute H3 Index (Res 8)"]
-    I --> J["Execute Redis Lua: Update Live Hash, 20s TTL,<br/>Online Set & Atomic H3 Counters"]
+    F -->|In-Order| I["Compute H3 Index (Res 8) + Velocity Segment Check"]
+    I --> J["Execute Redis Lua: Check Ordering + Update Live Hash,<br/>20s TTL, Online Set & Atomic H3 Counters"]
     J --> K["Insert telemetry_points (PostGIS Point 4326)<br/>& Update Active Trip / Bus Snapshot in PG"]
-    K --> L["Evaluate Alert Rules (Overspeed + PostGIS Deviation)"]
+    K --> L["Evaluate Alert Rules (Overspeed + PostGIS Deviation;<br/>tp:alert:active skips DB read on compliant pings)"]
     L --> M["Emit Socket.IO: bus:telemetry (+ bus:online, heatmap:update, alert:created)"]
     M --> R6["200 OK: processed"]
 ```
@@ -33,13 +33,14 @@ flowchart TD
 
 ## 2. Duplicate & Out-of-Order Guarantees
 
-1. **Two-Layer Deduplication:**
-   - **Fast Path (Redis):** `SET tp:ingest:dedup:{deviceId}:{seq} "1" EX 300 NX` catches immediate network retries in sub-millisecond time.
+1. **Two-Layer Deduplication & Failure Safety:**
+   - **Fast Path (Redis):** `SET tp:ingest:dedup:{deviceId}:{seq} "1" EX 300 NX` catches immediate network retries in sub-millisecond time. If PostgreSQL or downstream persistence throws an error, the `try/catch` block runs `redis.del(dedupKey)` before rethrowing so legitimate retries are never dropped.
    - **Durable Backstop (PostgreSQL):** Unique constraint `UNIQUE (device_id, recorded_at)` catches duplicate replays even after the 300s Redis dedup window expires (`ON CONFLICT DO NOTHING` / `P2002` handled gracefully as `duplicate_ignored`).
-2. **Monotonic Live State Protection (Out-of-Order Handling):**
-   - If a delayed packet arrives (`payload.recordedAt < redisLive.lastRecordedAt`), it is **never allowed to overwrite** the bus's newer Redis coordinates, speed, heading, presence TTL, or H3 heatmap cell.
-   - Nor does it trigger false live overspeed/deviation alerts for stale history.
-   - Instead, it is persisted in `telemetry_points` with `is_out_of_order = true` so historical trip playback remains complete and chronologically sortable (`ORDER BY recorded_at ASC`).
+2. **Atomic Monotonic Live State Protection (Out-of-Order Handling):**
+   - `update_bus_live_and_h3.lua` inspects `tp:bus:live:{busId}` (`lastRecordedAt` and `seq`) **atomically inside Redis Lua** (paired with a TypeScript fast pre-check). If an older or concurrent out-of-order frame arrives (`recordedAt < lastRecordedAt`, or equal timestamp with `seq <= stored seq`), Lua returns `{-1}` without modifying Redis coordinates, speed, TTL, or H3 counters.
+   - Late packets never trigger false live overspeed/deviation alerts; they are persisted in `telemetry_points` with `is_out_of_order = true` so historical trip playback remains complete and chronologically sortable (`ORDER BY recorded_at ASC`).
+3. **Bounded Telemetry Retention (`retention.ts`):**
+   - `TelemetryRetentionJob` runs hourly (`TELEMETRY_RETENTION_INTERVAL_MS`, default `3600000 ms`) to prune `telemetry_points` older than `TELEMETRY_RETENTION_DAYS` (default `30`) in bounded `5,000`-row `ctid` batches without locking the table.
 
 ---
 

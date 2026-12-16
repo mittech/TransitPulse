@@ -103,13 +103,13 @@ TransitPulse/
 │   │   │   │   ├── fleet/     # Bus CRUD & route assignment
 │   │   │   │   ├── devices/   # GPS device provisioning, bus binding, key rotation
 │   │   │   │   ├── routes/    # Corridor PostGIS LineStrings, stops, speed/deviation rules
-│   │   │   │   ├── tracking/  # GPS ingestion engine, live overview/analytics, 5s offline sweeper
+│   │   │   │   ├── tracking/  # GPS ingestion engine, live overview/analytics, 5s offline sweeper, 1h retention job
 │   │   │   │   ├── heatmap/   # Uber H3 Resolution 8 hex calculations & drift reconciler
 │   │   │   │   ├── alerts/    # Overspeed + PostGIS route deviation rules, incident grouping & auto-recovery
 │   │   │   │   ├── trips/     # Trip lifecycle & chronological breadcrumb history
 │   │   │   │   └── audit/     # Immutable security/mutation log with secret redaction
 │   │   │   ├── app.ts         # Wires all Express middleware, routers, and Swagger
-│   │   │   └── server.ts      # Starts HTTP server, Socket.IO, and background sweeper
+│   │   │   └── server.ts      # Starts HTTP server, Socket.IO, and background workers (sweeper, reconciler, retention)
 │   │   └── tests/             # Vitest + Supertest automated integration & regression suites
 │   │
 │   ├── simulator/             # Standalone 20-bus Ahmedabad GPS generator
@@ -117,12 +117,14 @@ TransitPulse/
 │   │
 │   └── web/                   # React + Vite + Tailwind + Leaflet Control Room Frontend
 │       └── src/
-│           ├── api/client.ts  # Fetch wrapper with in-memory JWT + automatic refresh-cookie retry
+│           ├── api/client.ts  # Single-flight refresh retry, in-memory JWT, paginated bus fetcher
 │           ├── context/       # TransitContext.tsx: single live store syncing REST + Socket.IO
 │           ├── components/    # LoginView, LiveMapCanvas, BusTelemetryDrawer, ConfirmDialog, PageHeader
 │           └── pages/         # Overview, LiveTracking, Fleet, Devices, Routes, Trips, Alerts, AuditLogs
 │
-└── docs/                      # Complete planning, architecture, API, security, audit, and user guides
+├── .github/workflows/         # Automated CI (ci.yml) and Playwright E2E (e2e.yml) pipelines
+├── tests/e2e/                 # Cross-browser Playwright UI, API, RBAC, Realtime & WCAG a11y suite
+└── docs/                      # Planning, architecture, API, security, flowcharts, audit, QA reports, and guides
 ```
 
 ---
@@ -168,11 +170,11 @@ TransitPulse/
   - `SIMULATED DEMO DATA · AHMEDABAD CORRIDOR`: Constant reminder that no real public transit vehicles are shown.
   - **Last Synced Time (`HH:MM:SS`) & Refresh Button:** Shows when REST or WebSocket last updated state; clicking Refresh forces a full re-sync of all snapshots.
   - **WebSocket Pill (`WS: CONNECTED` / `DISCONNECTED`):** Green when live push is active. If disconnected, an amber banner appears and auto-reconnects + re-fetches missed snapshots.
-  - **Online Fleet Counter (`20/20 ONLINE`):** Derived live from `TransitContext.buses`. Drops immediately when the Offline Sweeper marks a bus offline.
+  - **Online Fleet Counter (`20/20 ONLINE`):** Derived live from `TransitContext.buses`. Drops immediately when the Offline Sweeper marks a bus offline or an admin retires an active bus.
   - **Alerts Pill (`N ALERTS`):** Clicking jumps directly to the Alerts page.
   - **API Docs Link:** Opens interactive Swagger UI (`/api/docs`) in a new tab.
-  - **Role Badge (`ADMIN` / `OPERATOR` / `VIEWER`) & Sign Out:** Shows current permission tier; Sign Out revokes the refresh token family in PostgreSQL & Redis.
-- **Expandable Sidebar:** Collapses to icons or expands to full labels. `Audit Logs` is visible **only to `ADMIN`**.
+  - **Role Badge (`ADMIN` / `OPERATOR` / `VIEWER`) & Sign Out:** Shows current permission tier; Sign Out revokes the refresh token family in PostgreSQL & Redis and resets the browser URL cleanly to `/`.
+- **Expandable Sidebar, Responsive Drawer & Deep Links:** Collapses to icons or expands on desktop, switches to a mobile hamburger drawer below `768px`, and syncs route slugs (`/overview`, `/live`, `/fleet`, `/devices`, `/routes`, `/trips`, `/alerts`, `/audit`) via History API (`pushState`/`popstate`). `Audit Logs` is visible **only to `ADMIN`**.
 
 ---
 
@@ -214,13 +216,13 @@ TransitPulse/
 
 ### 5.5 Fleet Management (`FleetPage.tsx`)
 - **Summary Strip:** `Active Fleet`, `Online`, `Offline`, `Maintenance`.
-- **Table & Filters:** Search by fleet #/plate/route, filter by Route or Connectivity, sort by Fleet #/Status/Connectivity, paginate (10/page). Clicking any row opens a **Bus Detail Drawer**.
+- **Table & Filters:** Loads all fleet pages via `fetchAllBuses()`, filters by fleet #/plate/route, Route, or Connectivity, sorts by Fleet #/Status/Connectivity, and paginates (10/page). Clicking any row opens a **Bus Detail Drawer**.
 - **Create / Edit Bus (`ADMIN` / `OPERATOR`):**
   - Fields: `Fleet Number`, `Registration Plate`, `Model`, `Capacity`, `Assigned Route`, `Operational Status` (`ACTIVE` / `MAINTENANCE` / `RETIRED`).
   - *Where changes reflect:*
     - Changing `Assigned Route` updates PostgreSQL `buses`, clears Redis `tp:device:auth` cache for that bus's device, writes `BUS_UPDATED` to **Audit Logs**, and updates route counts on **Overview**, **Routes**, and **Live Tracking**.
 - **Retire Bus (`ADMIN` only, with Confirmation Dialog):**
-  - Marks `operationalStatus = 'RETIRED'`, clears device auth cache (rejecting future telemetry with `409 DEVICE_UNBOUND`), logs `BUS_RETIRED` in **Audit Logs**, and hides the bus from live tracking snapshots.
+  - Marks `operationalStatus = 'RETIRED'`, removes the bus immediately from Redis `tp:buses:online` & H3 counts (`mark_bus_offline.lua`), broadcasts `bus:offline` & `heatmap:update`, clears device auth cache (rejecting future telemetry with `409 DEVICE_UNBOUND`), logs `BUS_RETIRED` in **Audit Logs**, and excludes the bus from active `Bind to Bus` device dropdowns.
 
 ---
 
@@ -246,7 +248,7 @@ TransitPulse/
 ---
 
 ### 5.8 Trip History & Replay (`TripsPage.tsx`)
-- **Trip List:** Shows bus, status (`IN_PROGRESS`/`COMPLETED`), point count, validated distance (km), duration, max speed, and alert count.
+- **Filters & Trip List:** Filter server-side by **Bus**, **Corridor/Route**, and **Trip Status** (`IN_PROGRESS`/`COMPLETED`/`CANCELLED`). Each card shows bus, status, point count, validated distance (km), duration, max speed, and alert count.
 - **Map & Replay Controls:**
   - Dashed gray line = **Planned PostGIS Corridor**.
   - Solid colored segments = **Actual Traveled Path** (invalid teleportation gaps `> 120s`, `> 2,000 m`, or `> 130 km/h` are omitted rather than connected by misleading straight lines, with an `invalid gaps omitted` badge shown).

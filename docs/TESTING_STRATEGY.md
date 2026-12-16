@@ -4,8 +4,8 @@
 
 ## 1. Objectives & Stack
 
-- **Test Runners:** **Vitest** (unit, integration, concurrency) + **Supertest** (HTTP API & RBAC contract tests).
-- **Target:** Fast, deterministic verification of the trickiest engineering guarantees in a 2-day build—specifically ingestion idempotency, out-of-order safety, H3 Lua atomicity, PostGIS deviation math, offline expiration, and RBAC enforcement.
+- **Test Runners:** **Vitest** (unit, integration, concurrency) + **Supertest** (HTTP API & RBAC contract tests) + **Playwright** + `@axe-core/playwright` (cross-browser UI, RBAC, API, WebSocket, responsive, and WCAG 2.0 AA accessibility E2E).
+- **Target:** Fast, deterministic verification of the trickiest engineering guarantees in a 2-day build—specifically ingestion idempotency, atomic Lua out-of-order safety, H3 Lua atomicity, PostGIS deviation math, offline expiration, telemetry retention, RBAC enforcement, and real-time browser synchronization.
 
 ---
 
@@ -16,7 +16,8 @@
 | **Unit Tests** | Zod schemas, JWT helpers, H3 cell calculation, overspeed rule logic, audit sanitizer, simulator kinematics | None (pure functions / mocks) | `< 1s` |
 | **Integration Tests (API + DB + Redis)** | REST endpoints via Supertest, Prisma + PostGIS `ST_Distance`, Redis Lua scripts, refresh token rotation, RBAC | Existing `transitpulse` Postgres & Redis (isolated test DB/schema or cleanup hooks + `tp_test:` Redis prefix) | `~5–10s` |
 | **Concurrency & Resilience Tests** | Parallel H3 moves (`Promise.all`), concurrent ping vs. offline sweeper race, duplicate burst | Redis + TrackingEngine | `~2s` |
-| **WebSocket Tests** | Socket.IO JWT auth rejection vs. receipt of `bus:telemetry`, `bus:offline`, `alert:created` | Express + Socket.IO test server | `~2s` |
+| **WebSocket Tests** | Socket.IO JWT (`HS256`) auth rejection vs. receipt of `bus:telemetry`, `bus:offline`, `alert:created` | Express + Socket.IO test server | `~2s` |
+| **E2E & Accessibility (`tests/e2e/`)** | Playwright across `chromium`, `firefox`, `webkit`, `mobile-chrome`, `tablet` (UI flows, Page Object Model, real-time Socket.IO, API specs, `@axe-core/playwright`) | Running API, simulator, Vite web app | `~2m` |
 
 ---
 
@@ -32,6 +33,8 @@
    - `telemetry_points` stores both rows (second marked `is_out_of_order = true`).
    - Redis `tp:bus:live:{busId}` retains `T=10:00:10` coordinates & H3 cell (no regression!).
 6. **Teleportation Distance Exclusion:** Unrealistic spatial jumps (`> 2000m`, `> 120s`, or implied velocity `> 130 km/h`) are flagged in `raw_meta.distanceExcluded = true` and excluded from `trips.distance_meters` while preserving raw telemetry.
+7. **Dedup Failure Rollback, Payload Cap & Retention (`tracking.ingest.test.ts`):** Simulates a transient PostgreSQL failure after acquiring `tp:ingest:dedup:{deviceId}:{seq}` to prove the dedup key is deleted so retry succeeds; enforces `413 PAYLOAD_TOO_LARGE` (`>100kb`) and verifies `TelemetryRetentionJob` purges `telemetry_points` older than `TELEMETRY_RETENTION_DAYS`.
+8. **Ingest Spoof Protection (`tracking.ingest.test.ts`):** Verifies fake requests spoofing `X-Device-Id` hit `ingestLimiter` (`req.ip`) before device auth without exhausting a genuine device's `ingestDeviceLimiter` (`req.device.deviceId`).
 
 ### 3.5 Simulator Boundary & Cross-Endpoint Consistency (`simulator.and.consistency.test.ts`)
 1. **Route Boundary Reversal:** Verifies `advanceBusAlongRoute` reverses cleanly at terminal endpoints without velocity spikes or coordinate teleportation.
@@ -57,8 +60,8 @@
    - `VIEWER` receives `403` on `POST /buses`, `PATCH /alerts/:id/acknowledge`, `POST /devices`, `GET /audit-logs`.
    - `OPERATOR` receives `200` on `PATCH /alerts/:id/acknowledge`, `403` on `POST /devices` and `GET /audit-logs`.
    - `ADMIN` receives `200` on `/audit-logs` and device provisioning.
-3. **Refresh Token Reuse Detection:** Reusing an already rotated refresh token returns `401` and revokes the entire token family.
-4. **Rate Limiting:** Exceeding login threshold triggers `429 Too Many Requests`.
+3. **Refresh Token Reuse Detection & Race Safety:** Reusing an already rotated refresh token or issuing two parallel refresh requests returns `401 TOKEN_REUSE_DETECTED` and revokes the entire token family (leaving `refreshToken` out of JSON responses).
+4. **Rate Limiting, HS256 Pinning & Timing Defense:** Exceeding IP+email or IP-only login thresholds triggers `429 Too Many Requests`; `HS256` algorithm pinning rejects forged algorithms.
 
 ---
 

@@ -8,7 +8,7 @@
 
 - **Base URL:** `/api/v1`
 - **Documentation:** Interactive Swagger UI at `/api/docs`; OpenAPI 3.1 JSON at `/api/docs.json`.
-- **Content Type:** `application/json` (UTF-8), max request body `100kb`.
+- **Content Type:** `application/json` (UTF-8), max request body `100kb` (exceeding payloads return `413 PAYLOAD_TOO_LARGE`).
 - **Timestamps:** ISO-8601 UTC strings (`2026-12-15T13:45:00.000Z`).
 - **Correlation ID:** Every request receives or propagates `X-Request-Id`, returned in response headers and error payloads.
 
@@ -68,8 +68,8 @@ Paginated collection:
 ### 2.2 Authentication (`/api/v1/auth`)
 | Method | Path | Auth | Purpose |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/auth/login` | Public (Rate-limited) | Email + password login → access JWT + refresh token. |
-| `POST` | `/api/v1/auth/refresh` | Public (Refresh Token) | Rotate refresh token and issue new access JWT. |
+| `POST` | `/api/v1/auth/login` | Public (IP+email & IP limiters) | Email + password login → access JWT (`HS256`) + `HttpOnly` refresh cookie (`tp_refresh_token`, omitted from JSON). |
+| `POST` | `/api/v1/auth/refresh` | Public (Refresh Cookie / CLI Token) | Atomically rotate refresh token and issue new access JWT + rotated cookie (omitted from JSON). |
 | `POST` | `/api/v1/auth/logout` | Any Authenticated | Revoke current refresh token family. |
 | `GET` | `/api/v1/auth/me` | Any Authenticated | Get current user profile and role. |
 

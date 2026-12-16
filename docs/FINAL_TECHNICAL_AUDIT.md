@@ -2,7 +2,7 @@
 
 **Audit Scope:** Read-only architecture, security, geospatial, real-time, QA, and submission-readiness audit of `C:\Projects\TransitPulse`  
 **Assessment Context:** Two-day Senior Developer technical assessment for **Katch Mobility** (Node.js/Express + React/TypeScript + PostgreSQL/PostGIS + Redis + H3; no Laravel)  
-**Audit Date:** 2026-12-15  
+**Audit Date:** 2026-12-15 *(Post-Audit Update 2026-12-16: `CONF-05`, `CONF-06`, `CONF-11` (`TRUST_PROXY`), `CONF-14` (`swagger.ts`/docs), `CONF-16` (19 Vitest + 119 Playwright E2E/a11y tests), `RISK-01` (Lua out-of-order check), `RISK-02` (dedup rollback), atomic refresh rotation, cookie-only refresh transport, IP+device ingest split limiters, hourly `telemetry_points` retention, Redis `alertActive` skip, and `BUG-001`–`BUG-015` + logout URL reset have since been implemented; `CONF-01` uncommitted Git status remains open until final commit.)*  
 
 ---
 

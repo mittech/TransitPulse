@@ -44,9 +44,9 @@ flowchart TD
     ZOD -->|"No"| REJ2["Reject 400 VALIDATION_ERROR"]
     ZOD -->|"Yes"| RD_DEDUP{"Redis SET NX\ntp:ingest:dedup:deviceId:seq"}
     RD_DEDUP -->|"Already Exists"| RET_DUP1["Return 200 duplicate_ignored"]
-    RD_DEDUP -->|"Acquired (300s TTL)"| LIVE_READ["Read tp:bus:live:busId\n(lastRecordedAt, seq, lat, lng)"]
+    RD_DEDUP -->|"Acquired (300s TTL;\nDEL on DB Error)"| LIVE_READ["TS Fast Check + Atomic Lua Order Check\nin update_bus_live_and_h3.lua"]
 
-    LIVE_READ --> CMP{"recordedAt < prevRecordedAt\nOR same time & seq <= prevSeq?"}
+    LIVE_READ --> CMP{"Stale Frame?\nrecordedAt < prev OR (eq & seq <= prevSeq)"}
     CMP -->|"Yes: Out-of-Order"| INS_OOO["INSERT telemetry_points (is_out_of_order = true)\nraw_meta.distanceExcluded = true\nON CONFLICT DO NOTHING"]
     INS_OOO --> OOO_CONF{"Inserted Row?"}
     OOO_CONF -->|"0 rows"| RET_DUP2["Return 200 duplicate_ignored"]
@@ -59,7 +59,7 @@ flowchart TD
     EXCL & KEEP --> INS_IN["INSERT telemetry_points (is_out_of_order = false)\nON CONFLICT (device_id, recorded_at) DO NOTHING"]
     INS_IN --> IN_CONF{"Inserted Row?"}
     IN_CONF -->|"0 rows"| RET_DUP3["Return 200 duplicate_ignored"]
-    IN_CONF -->|"1 row"| RUN_LUA["Execute update_bus_live_and_h3.lua\nUpdate live hash, 20s TTL, H3 counters"]
+    IN_CONF -->|"1 row"| RUN_LUA["Execute update_bus_live_and_h3.lua\n(-1 stale abort, or update hash + 20s TTL + H3)"]
     RUN_LUA --> UPD_PG["Update Bus, Device Heartbeat, Trip Stats"]
     UPD_PG --> EVAL_ALT["Evaluate Alert Rules + Emit Socket.IO"]
     EVAL_ALT --> RET_200["Return 200 processed"]
@@ -86,12 +86,12 @@ flowchart TD
     COOL -->|"Acquired"| INS_INC["INSERT alerts (status = OPEN, occurrence_count = 1)\nIncrement trip.alert_count"]
     INS_INC --> EMIT_NEW["Emit Socket.IO alert:created"]
 
-    RULES -->|"Compliant Reading"| HAS_ACT{"Active Incident Exists\nfor (busId, type)?"}
-    HAS_ACT -->|"No"| DONE2(["Nominal State"])
-    HAS_ACT -->|"Yes"| INCR_REC["INCR tp:alert:recovery:busId:type\n(TTL 120s)"]
+    RULES -->|"Compliant Reading"| HAS_ACT{"Redis Marker\ntp:alert:active:busId:type Exists?"}
+    HAS_ACT -->|"No (Fast Skip DB Read)"| DONE2(["Nominal State"])
+    HAS_ACT -->|"Yes (Confirm in PG)"| INCR_REC["INCR tp:alert:recovery:busId:type\n(TTL 120s)"]
     INCR_REC --> STREAK{"Streak >= 2\nConsecutive Compliant Pings?"}
     STREAK -->|"No (1st ping)"| DONE2
-    STREAK -->|"Yes (Hysteresis Met)"| AUTO_RES["UPDATE alerts:\nstatus = RESOLVED, auto_resolved = true\nresolved_at = NOW()"]
+    STREAK -->|"Yes (Hysteresis Met)"| AUTO_RES["UPDATE alerts:\nstatus = RESOLVED, auto_resolved = true\nDEL tp:alert:active:busId:type"]
     AUTO_RES --> EMIT_UPD2["Emit Socket.IO alert:updated"]
 ```
 
@@ -162,7 +162,7 @@ flowchart LR
     BAR --> V3["FleetPage\nSummary + Search/Sort + Detail Drawer + Add/Edit/Retire Modal"]
     BAR --> V4["DevicesPage\nProvision + One-Time Key Modal + Confirm Rotate/Suspend"]
     BAR --> V5["RoutesPage\n5 Corridors + Numbered Stops + Buffer Overlay + Rule Editor"]
-    BAR --> V6["TripsPage\nPlanned vs Actual Breadcrumbs + Gap Omission + 1x-8x Replay"]
+    BAR --> V6["TripsPage\nBus/Route/Status Filters + Gap-Omitted Breadcrumbs + 1x-8x Replay"]
     BAR --> V7["AlertsPage\nSummary + Filters + Occurrences + Ack/Resolve Modal"]
     BAR -->|"ADMIN Only"| V8["AuditLogsPage\nDate/Actor/Action Filters + Redacted Metadata Drawer"]
 ```

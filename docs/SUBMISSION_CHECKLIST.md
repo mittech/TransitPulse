@@ -14,12 +14,10 @@
   - Gate `DEMO_ACCOUNTS` quick-fill passwords in `apps/web/src/components/LoginView.tsx` behind `import.meta.env.VITE_ENABLE_DEMO_QUICKFILL === 'true'` (or remove hardcoded `ADMIN` passwords from client source and keep credentials in `README.md`).
 - [ ] **Verify `.env.example` Completeness:**
   - Confirm `.env.example` documents every required variable in `apps/api/src/config/env.ts` with placeholder values only (zero real passwords or generated secrets).
-- [ ] **Review `CONF-03` – `CONF-08` Fixes (Recommended Before Final Interview):**
-  - Socket.IO `tp:user:status` active check + UUID room validation (`realtime.ts`).
-  - Route threshold update invalidating `tp:device:auth:*` (`routes.router.ts`).
-  - Retired bus eviction from Redis `tp:buses:online` & H3 counters (`fleet.router.ts`).
-  - In-place H3 polygon updates in `LiveMapCanvas.tsx` so clicked hex popups remain open across 5s ticks.
-  - `TripsPage.tsx` `lastValidPt` fix & `/trips/:id/telemetry` truncation metadata.
+- [ ] **Review Remaining Audit Items Before Final Interview:**
+  - `CONF-02`: Gate `DEMO_ACCOUNTS` quick-fill passwords behind `VITE_ENABLE_DEMO_QUICKFILL === 'true'` if deploying outside assessment.
+  - `CONF-03` / `CONF-04` / `CONF-07` / `CONF-08`: Socket.IO active-status check + route-update device cache eviction + playback edge-case refinements.
+  - *(Completed since initial audit: `CONF-05` retired bus Redis/H3 eviction, `CONF-06` in-place H3 polygon updates, `CONF-11` `TRUST_PROXY`, `RISK-01` atomic Lua out-of-order check, `RISK-02` dedup rollback, atomic refresh rotation, cookie-only refresh token, telemetry retention job, and `BUG-001`–`BUG-015` QA fixes.)*
 
 ---
 
@@ -37,9 +35,16 @@ Run from `C:\Projects\TransitPulse`:
    ```bash
    npm test
    ```
-   Expected: `6 passed (6)` test files, `12 passed (12)` tests.
+   Expected: `6 passed (6)` test files, `19 passed (19)` tests.
 
-3. **Verify database & Redis readiness:**
+3. **Run Playwright E2E suite (with API, simulator, and web app running):**
+   ```bash
+   npm run test:e2e
+   npm run test:e2e:smoke -- --workers=1
+   ```
+   Expected: `115 passed, 4 skipped` (cross-browser full suite) and `65 passed` (sequential smoke gate).
+
+4. **Verify database & Redis readiness:**
    ```powershell
    Invoke-RestMethod http://127.0.0.1:4000/api/v1/health/ready
    ```
@@ -84,5 +89,5 @@ npm run dev:web
 ## 4. Known Caveats to Disclose Transparently in Interview
 
 - **Synthetic Data Only:** All routes (`TP-101`–`TP-105`), buses (`BUS-TP-001`–`020`), and plates are fictional Ahmedabad simulation data with zero real municipal authority integration.
-- **Browser Automation Status:** Automated headless browser verification could not connect in the local assessment environment due to missing Chrome remote-debugging `DevToolsActivePort`; manual DevTools inspection of `http://localhost:5173` should be performed prior to the live interview.
+- **Browser Automation Status:** Cross-browser headless and mobile Playwright E2E + `@axe-core/playwright` verification is now automated and green (`115 passed, 4 intentional cross-browser RL skips` on `npm run test:e2e`; `65 passed` on sequential `@smoke`).
 - **Scale-Out Path:** Current deployment is a single-node modular monolith; scaling beyond single-host requires `@socket.io/redis-adapter`, PostgreSQL range partitioning on `telemetry_points(recorded_at)`, and moving the `tripId` lookup into Redis cache.

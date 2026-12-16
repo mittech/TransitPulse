@@ -61,23 +61,23 @@
 | Check | Scope | Result |
 | :--- | :--- | :--- |
 | `npm run build` | `@transitpulse/shared`, `@transitpulse/api`, `@transitpulse/web` (Vite), `@transitpulse/simulator` | **Passed** (0 TS/Vite errors) |
-| `npm test` (Vitest + Supertest) | 6 test files, 12 tests against `transitpulse_test` + Redis DB `1` ([tracking.ingest.test.ts](file:///c:/Projects/TransitPulse/apps/api/tests/tracking.ingest.test.ts), [heatmap.lua.test.ts](file:///c:/Projects/TransitPulse/apps/api/tests/heatmap.lua.test.ts), [alerts.spatial.test.ts](file:///c:/Projects/TransitPulse/apps/api/tests/alerts.spatial.test.ts), [security.rbac.test.ts](file:///c:/Projects/TransitPulse/apps/api/tests/security.rbac.test.ts), [realtime.ws.test.ts](file:///c:/Projects/TransitPulse/apps/api/tests/realtime.ws.test.ts), [simulator.and.consistency.test.ts](file:///c:/Projects/TransitPulse/apps/api/tests/simulator.and.consistency.test.ts)) | **Passed (12/12)** |
+| `npm test` (Vitest + Supertest) | 6 test files, 19 tests against `transitpulse_test` + Redis DB `1` ([tracking.ingest.test.ts](file:///c:/Projects/TransitPulse/apps/api/tests/tracking.ingest.test.ts), [heatmap.lua.test.ts](file:///c:/Projects/TransitPulse/apps/api/tests/heatmap.lua.test.ts), [alerts.spatial.test.ts](file:///c:/Projects/TransitPulse/apps/api/tests/alerts.spatial.test.ts), [security.rbac.test.ts](file:///c:/Projects/TransitPulse/apps/api/tests/security.rbac.test.ts), [realtime.ws.test.ts](file:///c:/Projects/TransitPulse/apps/api/tests/realtime.ws.test.ts), [simulator.and.consistency.test.ts](file:///c:/Projects/TransitPulse/apps/api/tests/simulator.and.consistency.test.ts)) | **Passed (19/19)** |
 | Live API Verification (`127.0.0.1:4000`) | Queried `/tracking/overview`, `/tracking/live`, `/buses`, `/routes`, `/heatmap/live`, `/tracking/analytics`, `/alerts`, `/trips` | **Passed** (`20/20` online parity across all 5 endpoints; `16` H3 cells; `10` real analytics buckets; `35` auto-resolved alerts; `BUS-TP-016` trip distance `23.04 km`) |
-| Browser DevTools QA (`http://localhost:5173`) | Attempted via `browser` subagent | **Not Executed** — Chrome remote debugging (`DevToolsActivePort`) was not active on host |
+| Playwright E2E + `@axe-core/playwright` | Full cross-browser suite across `chromium`, `firefox`, `webkit`, `mobile-chrome`, `tablet` | **Passed** (`115 passed, 4 skipped` on `npm run test:e2e`; `65 passed` sequential smoke; `auth.spec.ts` `12 passed, 4 skipped` after logout URL reset) |
 
 ---
 
 ## 4. Remaining Limitations & Manual Verification Checklist
 
 ### Remaining Limitations
-1. **Browser Automation Unavailable in Session:** Live DOM, console, and Leaflet visual inspection could not be executed via Chrome DevTools because Chrome remote debugging (`DevToolsActivePort`) was unavailable.
-2. **Running Simulator Process:** Any `dev:sim` instance launched prior to this update (`tsx src/runner.ts --faults`, without file-watch) continues running the previous script until restarted.
-3. **Prisma Engine DLL Lock on Windows:** While `dev:api` holds `query_engine-windows.dll.node` open, `prisma generate` cannot overwrite the DLL binary; restarting `dev:api` releases the lock if `prisma generate` needs to be re-run later.
+1. **Uncommitted Working Tree:** Changes await final git commit (`CONF-01`).
+2. **Prisma Engine DLL Lock on Windows:** While `dev:api` holds `query_engine-windows.dll.node` open, `prisma generate` cannot overwrite the DLL binary; restarting `dev:api` releases the lock if `prisma generate` needs to be re-run later.
+3. **Sequential vs. Parallel Rate-Limit Bursts on Localhost:** Running all 5 Playwright browser projects simultaneously under `@smoke` shares `127.0.0.1` and the single `ADMIN` user quota (`600 req/min`); clear `tp:rl:*` and run `npm run test:e2e:smoke -- --workers=1` for clean local runs.
 
-### Manual Browser Verification Checklist
-- [ ] Restart `npm run dev:sim -- --faults` and verify tick logs show `attempted`, `succeeded`, `skippedOffline`, `duplicate`, `outOfOrder`, `failed` accurately during `BUS-TP-019` 25s signal drop.
-- [ ] Open `http://localhost:5173`, sign in as Admin, and verify zero console errors or failed network requests in DevTools.
-- [ ] On **Live Tracking**, verify H3 hexagons show centered bus counts, clicking a hexagon opens its vehicle list popup, and `Fit Fleet` / `Follow` / `Stops` behave smoothly.
-- [ ] Verify header, **Overview**, **Fleet**, and **Routes & Stops** show matching online vehicle counts (`20/20`, dropping to `19/20` during `BUS-TP-019` blackout).
-- [ ] On **Trip History**, verify planned vs. actual trajectory renders cleanly without cross-city straight-line jumps and `1x–8x` replay works.
-- [ ] On **Audit Logs**, trigger one wrong-password login attempt and confirm `AUTH_LOGIN_FAILED` lists `anonymous` / `ANONYMOUS` rather than `ADMIN`.
+### Verification Status Checklist
+- [x] `npm run dev:sim -- --faults` tick logs report `attempted`, `succeeded`, `skippedOffline`, `duplicate`, `outOfOrder`, `failed` accurately during `BUS-TP-019` 25s signal drop.
+- [x] `http://localhost:5173` sign-in, single-flight reload persistence, and logout URL reset (`/trips` → `/`) verified via Playwright across all 5 browser projects.
+- [x] **Live Tracking** H3 hexagons show centered bus counts, persist across 5s updates (`LiveMapCanvas` in-place diffing), and **Dark / OSM** `LAYERS` panel stays opaque (`bg-[#0B1220]/95`).
+- [x] Header, **Overview**, **Fleet**, and **Routes & Stops** maintain live online count parity (including immediate eviction on bus retirement).
+- [x] **Trip History** supports Bus/Route/Status filters, gap-omitted trajectories, and `1x–8x` replay.
+- [x] **Audit Logs** attributes `AUTH_LOGIN_FAILED` to `anonymous / ANONYMOUS` and redacts secrets.

@@ -42,7 +42,7 @@ flowchart TB
             AUDIT["Audit Logger"]
         end
 
-        SWEEP["Background Workers<br/>Offline Sweeper (5s) · H3 Reconciler (60s)"]
+        SWEEP["Background Workers<br/>Offline Sweeper (5s) · H3 Reconciler (60s) · Retention Purge (1h)"]
     end
 
     subgraph Data["Existing Containerized Infrastructure"]
@@ -199,7 +199,7 @@ sequenceDiagram
 | Concern | PostgreSQL + PostGIS (Authoritative) | Redis 7.4 (Derived / Ephemeral) |
 | :--- | :--- | :--- |
 | **Role** | Durable system of record | Sub-millisecond live view & coordination |
-| **Data** | Users, Refresh Tokens, Buses, Devices, Routes, Stops, Trips, `telemetry_points`, Alerts, Audit Logs | `tp:bus:live:{busId}`, `tp:bus:ttl:{busId}`, `tp:buses:online`, `tp:h3:res8:counts`, `tp:bus:h3:{busId}`, `tp:ingest:dedup:*`, `tp:alert:cooldown:*`, `tp:device:auth:*` |
+| **Data** | Users, Refresh Tokens, Buses, Devices, Routes, Stops, Trips, `telemetry_points`, Alerts, Audit Logs | `tp:bus:live:{busId}`, `tp:bus:ttl:{busId}`, `tp:buses:online`, `tp:h3:res8:counts`, `tp:bus:h3:{busId}`, `tp:ingest:dedup:*`, `tp:alert:cooldown:*`, `tp:alert:active:*`, `tp:device:auth:*`, `tp:auth:revoked_family:*`, `tp:user:status:*` |
 | **Recovery** | Persistent Docker volume (`postgres_data`) | Rebuilt from latest DB states / reconciled by `HeatmapReconciler` |
 
 ---

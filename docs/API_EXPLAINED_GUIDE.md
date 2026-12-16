@@ -35,14 +35,14 @@
 ## 3. Authentication & User Management (`/api/v1/auth`, `/api/v1/users`)
 
 ### `POST /api/v1/auth/login`
-- **Access:** Public (Rate-limited: `20 req / 15 min` per IP+email).
-- **What it does:** Verifies email & password (`scrypt`), issues a `15-minute` JWT access token + `7-day` opaque refresh token (`HttpOnly` cookie + JSON), updates `last_login_at`, and writes `AUTH_LOGIN_SUCCESS` or `AUTH_LOGIN_FAILED` (attributed to `ANONYMOUS`) to `audit_logs`.
+- **Access:** Public (Rate-limited: `20 req / 15 min` per IP+email + `100 req / 15 min` per IP).
+- **What it does:** Verifies email & password (`scrypt`, using a pre-computed dummy hash on unknown emails for constant timing), issues a `15-minute` pinned `HS256` JWT access token + `7-day` opaque refresh token (`HttpOnly` cookie only, omitted from JSON), updates `last_login_at`, and writes `AUTH_LOGIN_SUCCESS` or `AUTH_LOGIN_FAILED` (attributed to `ANONYMOUS`) to `audit_logs`.
 - **Why we need it:** Protects operational controls with strong credential verification and brute-force rate limiting while keeping audit attribution forensically accurate.
 - **UI Reflection:** Transitions from `LoginView` into the Control Room shell.
 
 ### `POST /api/v1/auth/refresh`
-- **Access:** Public with valid refresh cookie/token (Rate-limited: `30 req / 15 min` per IP).
-- **What it does:** Rotates the refresh token (revokes old token, creates new token in the same `family_id`, issues fresh 15m JWT). If an already-revoked token is replayed, **revokes the entire token family** in PostgreSQL & Redis (`AUTH_REFRESH_REUSE_DETECTED`).
+- **Access:** Public with valid `tp_refresh_token` `HttpOnly` cookie (or `req.body.refreshToken` for non-browser CLI clients; rate-limited `30 req / 15 min` per IP).
+- **What it does:** Atomically revokes the current refresh token (`updateMany` where `revokedAt: null`), issues a fresh rotated cookie + `15m` JWT (omitting `refreshToken` from JSON). If concurrent or replayed reuse occurs (`count !== 1`), **revokes the entire token family** in PostgreSQL & Redis (`AUTH_REFRESH_REUSE_DETECTED`).
 - **Why we need it:** Short-lived 15m JWTs limit exposure if leaked, while refresh rotation detects stolen refresh tokens immediately without forcing users to re-type passwords every 15 minutes.
 - **UI Reflection:** Runs silently in `api/client.ts` on page reload or `401` retry.
 
@@ -66,11 +66,11 @@
 ## 4. GPS Telemetry Ingestion (`/api/v1/telemetry/ingest`)
 
 ### `POST /api/v1/telemetry/ingest`
-- **Access:** Authenticated GPS Device (`X-Device-Id` + `X-Device-Key`; Rate-limited: `120 req / min` per device).
+- **Access:** Authenticated GPS Device (`X-Device-Id` + `X-Device-Key`; pre-auth IP rate-limit `600 req / min`, post-`deviceAuth` limit `120 req / min` keyed by verified `req.device.deviceId`).
 - **What it does:**
-  1. Validates GPS payload with Zod (`recordedAt`, `seq`, `latitude`, `longitude`, `speedKmh`, `heading`, optional `accuracyMeters`/`ignition`, rejecting future skew `> 30s`).
-  2. Checks Redis deduplication (`tp:ingest:dedup:{deviceId}:{seq}`) and PostgreSQL `UNIQUE (device_id, recorded_at)`. Duplicate retries return `200 { status: "duplicate_ignored" }`.
-  3. Checks Redis `tp:bus:live:{busId}.lastRecordedAt` for out-of-order pings. Late frames return `202 { status: "out_of_order_archived" }` and save to `telemetry_points` (`is_out_of_order = true`) without regressing live state.
+  1. Validates GPS payload with Zod (`recordedAt`, `seq`, `latitude`, `longitude`, `speedKmh`, `heading`, optional `accuracyMeters`/`ignition`, rejecting future skew `> 30s`, payloads `> 100kb` with `413 PAYLOAD_TOO_LARGE`, and boundary violations with `400 VALIDATION_ERROR`).
+  2. Acquires Redis deduplication (`tp:ingest:dedup:{deviceId}:{seq}`), rolled back (`DEL`) if an unexpected DB error aborts processing before commit, with PostgreSQL `UNIQUE (device_id, recorded_at)` backstop. Duplicate retries return `200 { status: "duplicate_ignored" }`.
+  3. Checks monotonic ordering inside atomic Redis Lua (`update_bus_live_and_h3.lua` returns `{-1}` if older `lastRecordedAt` or equal timestamp with `seq <= stored seq`, with a TS fast pre-check). Late frames return `202 { status: "out_of_order_archived" }` and save to `telemetry_points` (`is_out_of_order = true`) without regressing live state.
   4. Computes validated segment distance (rejecting teleportation jumps `> 2,000 m`, `> 120s`, or `> 130 km/h` implied speed).
   5. Inserts `telemetry_points` (PostGIS `Point 4326`), executes atomic Redis Lua (`update_bus_live_and_h3.lua`) to update live state + 20s TTL + H3 cell counts, updates `buses` & `trips`, runs Overspeed + PostGIS `ST_Distance` Route Deviation checks, and pushes Socket.IO events.
 - **Why we need it:** This is the heart of TransitPulse—turning raw noisy GPS frames into clean, duplicate-free, spatially indexed real-time intelligence.

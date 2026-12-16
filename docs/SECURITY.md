@@ -24,36 +24,37 @@ sequenceDiagram
 
     C->>API: POST /api/v1/auth/login { email, password }
     API->>DB: Lookup user by email
-    API->>API: Verify Argon2id password hash
+    API->>API: Verify scrypt password hash (or dummy scrypt on miss)
     alt Invalid Credentials or Inactive User
-        API->>DB: INSERT audit_logs (AUTH_LOGIN_FAILED)
+        API->>DB: INSERT audit_logs (AUTH_LOGIN_FAILED as ANONYMOUS)
         API-->>C: 401 Unauthorized (Generic error message)
     else Valid Credentials
         API->>API: Sign Access JWT (15m, HS256) + Generate opaque Refresh Token (7d)
         API->>DB: INSERT refresh_tokens (SHA-256 hash, family_id)
         API->>DB: INSERT audit_logs (AUTH_LOGIN_SUCCESS)
-        API-->>C: 200 OK { accessToken, refreshToken, user }
+        API-->>C: 200 OK { accessToken, user } + Set-Cookie tp_refresh_token (HttpOnly)
     end
 
     Note over C,API: Access token expires after 15 minutes
 
-    C->>API: POST /api/v1/auth/refresh { refreshToken }
-    API->>DB: Find refresh_tokens by SHA-256(refreshToken)
-    alt Token Already Revoked or Unknown (Reuse Attack!)
+    C->>API: POST /api/v1/auth/refresh (Cookie tp_refresh_token)
+    API->>DB: Atomic UPDATE refresh_tokens SET revoked_at = NOW() WHERE id AND revoked_at IS NULL
+    alt Count !== 1 or Unknown (Reuse Attack!)
         API->>DB: Revoke entire token family (UPDATE revoked_at = NOW())
         API->>RD: SET tp:auth:revoked_family:{familyId} = "1"
         API->>DB: INSERT audit_logs (AUTH_REFRESH_REUSE_DETECTED)
         API-->>C: 401 Unauthorized
-    else Valid Active Token
-        API->>DB: Mark old token revoked + Issue rotated token in same family_id
-        API-->>C: 200 OK { accessToken, refreshToken }
+    else Valid Active Token (Count === 1)
+        API->>DB: Issue rotated token in same family_id
+        API-->>C: 200 OK { accessToken, user } + Set-Cookie tp_refresh_token (HttpOnly)
     end
 ```
 
 ### Token Design Details
-- **Access Token (JWT):** Short TTL (`15 minutes`), payload `{ sub: userId, role, email, jti }`, signed with `JWT_ACCESS_SECRET` (minimum 32-byte random secret).
-- **Refresh Token:** Cryptographically random 48-byte opaque token (`crypto.randomBytes(48).toString('base64url')`), stored in PostgreSQL as `SHA-256(token)` with `family_id` and `expires_at` (`7 days`).
-- **Transport Note:** For a fast, clean SPA + Swagger assessment workflow, refresh tokens may be stored in `HttpOnly; SameSite=Lax; Path=/api/v1/auth` cookies (preferred for XSS resistance) or explicit JSON refresh body with strict CSP—let's implement `HttpOnly` cookie with JSON fallback disabled in production or clearly documented. Specifically: **Use `HttpOnly; SameSite=Strict` cookie for refresh token in browser + in-memory access token in React** (never `localStorage` for refresh tokens), while supporting Bearer header for API/Swagger testing.
+- **Access Token (JWT):** Short TTL (`15 minutes`), payload `{ sub: userId, role, email, jti }`, signed and verified with pinned `HS256` algorithm (`algorithm: 'HS256'` / `algorithms: ['HS256']`) across both Express REST middleware and Socket.IO `/realtime`.
+- **Refresh Token:** Cryptographically random 48-byte opaque token (`crypto.randomBytes(48).toString('base64url')`), stored in PostgreSQL as `SHA-256(token)` with `family_id` and `expires_at` (`7 days`). Rotated atomically via conditional `UPDATE ... WHERE id = ? AND revoked_at IS NULL`.
+- **Transport:** Issued strictly via `HttpOnly; SameSite=Lax; Path=/api/v1/auth` cookie (`tp_refresh_token`) and **omitted from JSON responses** of `/login` and `/refresh` so browser scripts cannot read it. Non-browser CLI/API clients may still supply `req.body.refreshToken` to `/refresh` or `/logout`.
+- **Login Timing Equalization:** Missing or inactive users execute `verifyPassword` against a pre-computed dummy `scrypt` hash so valid vs. unknown accounts exhibit uniform response latency.
 
 ---
 
@@ -84,13 +85,17 @@ Simulated (and future physical) GPS devices authenticate separately from human u
 
 ## 5. Rate Limiting & Input Validation
 
-### 5.1 Rate Limit Tiers
-| Endpoint Group | Key | Limit | Window |
+### 5.1 Rate Limit Tiers & Proxy Trust
+All rate limiters use `rate-limit-redis` (`tp:rl:*` prefix), and Express respects `TRUST_PROXY` (`env.TRUST_PROXY`, default `false`) so `req.ip` evaluates safely behind reverse proxies.
+
+| Endpoint Group | Limiter / Key | Limit | Window |
 | :--- | :--- | :--- | :--- |
-| `POST /api/v1/auth/login` | IP + normalized email | 10 requests | 15 minutes |
-| `POST /api/v1/auth/refresh` | IP | 30 requests | 15 minutes |
-| `POST /api/v1/telemetry/ingest` | `X-Device-Id` (fallback IP) | 60 requests (allows 1/s burst vs 1/5s steady) | 1 minute |
-| General `/api/v1/*` | `userId` (fallback IP) | 300 requests | 1 minute |
+| `POST /api/v1/auth/login` | `authLoginLimiter`: `ip + normalized email` | 20 requests | 15 minutes |
+| `POST /api/v1/auth/login` | `authLoginIpLimiter`: `req.ip` (anti-spraying backstop) | 100 requests | 15 minutes |
+| `POST /api/v1/auth/refresh` | `authRefreshLimiter`: `req.ip` | 30 requests | 15 minutes |
+| `POST /api/v1/telemetry/ingest` (Pre-Auth) | `ingestLimiter`: `req.ip` | 600 requests | 1 minute |
+| `POST /api/v1/telemetry/ingest` (Post-Auth) | `ingestDeviceLimiter`: `req.device.deviceId` (never spoofable `X-Device-Id`) | 120 requests | 1 minute |
+| General `/api/v1/*` | `apiGeneralLimiter`: `req.user.userId` (fallback `req.ip`) | 600 requests | 1 minute |
 
 ### 5.2 Zod Validation Rules
 - Every endpoint attaches `validate({ params, query, body })` middleware.

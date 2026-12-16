@@ -40,9 +40,12 @@
 | `N ALERTS` | Pill Button | All Roles | Shows count of non-resolved (`OPEN` + `ACKNOWLEDGED`) incidents; clicking navigates to **Alerts**. | Switches active workspace to **Alerts** page. |
 | `API Docs` | External Link | All Roles | Opens `/api/docs` (interactive Swagger UI) in a new browser tab. | Opens OpenAPI 3.0 documentation. |
 | `Role Badge` (`ADMIN`/`OPERATOR`/`VIEWER`) | Status Pill | All Roles | Shows active RBAC role from verified profile. | Determines visible tabs and mutation buttons. |
-| `Sign out` (LogOut Icon) | Icon Button | All Roles | Calls `POST /api/v1/auth/logout`, clears in-memory JWT & `HttpOnly` cookie, revokes refresh token family in PostgreSQL & Redis. | Returns to Login screen; writes `AUTH_LOGOUT` to **Audit Logs**. |
+| `Open / Close Navigation Menu` (Mobile Hamburger) | Icon Button | `< 768px` viewports | Toggles the responsive left sidebar overlay drawer with a header-safe (`top-12`) backdrop. | Shows/hides navigation tabs cleanly without squeezing map layouts. |
+| `Sign out` (LogOut Icon) | Icon Button | All Roles | Calls `POST /api/v1/auth/logout`, clears in-memory JWT & `HttpOnly` cookie, revokes refresh token family in PostgreSQL & Redis, and resets browser URL path via `replaceState` to `/`. | Returns to Login screen at `/` (`http://localhost:5173/`); writes `AUTH_LOGOUT` to **Audit Logs**. |
 
-### 3.2 Expandable Left Sidebar
+### 3.2 Expandable Left Sidebar & Browser History URLs
+Every tab synchronizes with the History API (`pushState`/`popstate`) so Browser **Back**/**Forward** and deep links (`/overview`, `/live`, `/fleet`, `/devices`, `/routes`, `/trips`, `/alerts`, `/audit`) work directly; reloading preserves the session cleanly via single-flight `/auth/refresh` deduplication, and signing out resets the path to `/`.
+
 | Navigation Button | Who Sees It | Target Screen |
 | :--- | :--- | :--- |
 | `Overview` | All Roles | `OverviewPage` |
@@ -110,11 +113,11 @@
 | :--- | :--- | :--- | :--- | :--- |
 | `Search` / `Route` / `Connectivity` Filters | Inputs | All Roles | Filters bus table and resets pagination to page 1. | Updates visible rows in Fleet table. |
 | `Fleet #` / `Status` / `Connectivity` Column Headers | Sort Buttons | All Roles | Toggles ascending/descending client-side sort. | Reorders table rows. |
-| `Refresh` (Icon Button) | Button | All Roles | Calls `GET /api/v1/buses?limit=100` (overlaid with Redis `tp:buses:online` + live `TransitContext`). | Reloads authoritative fleet inventory. |
+| `Refresh` (Icon Button) | Button | All Roles | Calls paginated `fetchAllBuses()` (`GET /api/v1/buses?limit=100&page=...`) overlaid with Redis `tp:buses:online` + live `TransitContext`. | Reloads complete fleet inventory even when total/retired buses exceed `100`. |
 | `Add Bus` | Primary Button | `ADMIN`, `OPERATOR` | Opens Create Bus modal (`fleetNumber`, `registrationPlate`, `model`, `capacity`, `assignedRouteId`, `operationalStatus`). | `Save Bus` calls `POST /api/v1/buses`, logs `BUS_CREATED`, refreshes fleet & live snapshots. |
 | **Click Table Row** | Row Click | All Roles | Opens right-side **Bus Detail Drawer** (model, capacity, route, device, connectivity, last speed, last seen). | Displays full bus summary; `X` closes drawer. |
 | `Edit` (Row Button) | Button | `ADMIN`, `OPERATOR` | Opens Edit Bus modal; `Save Bus` calls `PATCH /api/v1/buses/:id`, invalidates `tp:device:auth:{deviceUid}` in Redis, logs `BUS_UPDATED`. | Reflects in **Fleet**, **Overview**, **Routes**, **Live Tracking**, and **Audit Logs**. |
-| `Retire` (Row Button) | Danger Button | `ADMIN` only | Opens `ConfirmDialog`; confirming calls `DELETE /api/v1/buses/:id` (`operationalStatus = 'RETIRED'`), clears device auth cache, logs `BUS_RETIRED`. | Marks bus `RETIRED`, rejects future device ingestion (`409`), logs in **Audit Logs**. |
+| `Retire` (Row Button) | Danger Button | `ADMIN` only | Opens `ConfirmDialog`; confirming calls `DELETE /api/v1/buses/:id` (`operationalStatus = 'RETIRED'`), deletes `tp:bus:ttl:{busId}`, invokes `mark_bus_offline.lua`, emits `bus:offline` & `heatmap:update`, clears device auth cache, and logs `BUS_RETIRED`. | Immediately removes bus from live online counts & H3 heatmap, rejects future device ingestion (`409`), logs in **Audit Logs**. |
 | `Prev` / `Next` | Pagination | All Roles | Navigates 10-row table pages. | Updates visible slice of buses. |
 
 ---
@@ -124,7 +127,7 @@
 | Control / Element | Type | Who Sees It | Exact Behavior & Side Effect | Where It Reflects |
 | :--- | :--- | :--- | :--- | :--- |
 | `Search` / `Status` Filters & `Device UID` Sort | Inputs / Sort | All Roles | Filters by UID/bus or `ACTIVE`/`SUSPENDED`/`REVOKED` and sorts UID ascending/descending. | Updates visible device rows. |
-| `Refresh` | Icon Button | All Roles | Re-fetches `GET /api/v1/devices` and `GET /api/v1/buses?limit=100`. | Syncs latest heartbeats and statuses. |
+| `Refresh` | Icon Button | All Roles | Re-fetches `GET /api/v1/devices` and paginated `fetchAllBuses()` (excluding `RETIRED` buses from the `Bind to Bus` selector). | Syncs latest heartbeats and statuses. |
 | `Provision Device` | Primary Button | `ADMIN` only | Opens modal (`deviceUid`, optional unbound `busId`); `Generate Key` calls `POST /api/v1/devices`, logs `DEVICE_PROVISIONED`. | Opens **One-Time Device Credential Modal** showing `X-Device-Id` and `X-Device-Key` once. |
 | **Click Device Row** | Row Click | All Roles | Opens **Device Details Drawer** (`status`, `bus`, `firmwareVersion`, `lastHeartbeatAt`). | Displays device metadata; `X` closes drawer. |
 | `Rotate Key` | Action Button | `ADMIN` only | Opens `ConfirmDialog`; confirming calls `POST /api/v1/devices/:id/rotate-key`, deletes Redis `tp:device:auth:{deviceUid}` immediately, logs `DEVICE_KEY_ROTATED`. | Immediately rejects old device key (`401`) and displays new key once in modal. |
@@ -148,7 +151,8 @@
 
 | Control / Element | Type | Who Sees It | Exact Behavior & Side Effect | Where It Reflects |
 | :--- | :--- | :--- | :--- | :--- |
-| `Refresh` | Icon Button | All Roles | Calls `GET /api/v1/trips` (filtered by `busId` if opened from a bus drawer). | Reloads trip list. |
+| `Bus` / `Route` / `Status` Filters | 3 Select Dropdowns | All Roles | Filters trip list server-side via `GET /api/v1/trips?busId=&routeId=&status=` (`IN_PROGRESS`, `COMPLETED`, `CANCELLED`). | Updates matching trips immediately. |
+| `Refresh` | Icon Button | All Roles | Calls `GET /api/v1/trips` with active Bus, Route, and Status filters (pre-filled with `busId` if opened from a bus drawer). | Reloads trip list. |
 | **Trip List Item** | Select Button | All Roles | Sets `selectedTripId`, fetches `GET /api/v1/trips/:id/telemetry`, draws dashed planned corridor + solid actual segments (omitting invalid teleportation gaps) + amber out-of-order points. | Updates trip summary bar (`duration`, `km`, `maxSpeed`, `gaps omitted`) and fits map bounds. |
 | `Replay` / `Pause` | Playback Button | All Roles | Animates green cursor marker chronologically through recorded points at selected speed. | Moves cursor marker and updates live timestamp/speed readout. |
 | `Reset` (RotateCcw Icon) | Icon Button | All Roles | Pauses playback and resets cursor to index `0`. | Moves marker back to trip start. |
