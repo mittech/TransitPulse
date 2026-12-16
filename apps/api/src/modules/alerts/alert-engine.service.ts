@@ -158,6 +158,8 @@ export class AlertEngineService {
           continue;
         }
 
+        await this.redis.expire(activeKey, ALERT_ACTIVE_TTL_SECONDS);
+
         const recKey = this.recoveryKey(ctx.busId, rule.type);
         const streak = await this.redis.incr(recKey);
         await this.redis.expire(recKey, 120);

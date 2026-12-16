@@ -306,4 +306,57 @@ describe('Spatial Alerts (Incident Grouping, Auto-Recovery & PostGIS Deviation)'
     expect(alertAfter.status).toBe('RESOLVED');
     expect(alertAfter.autoResolved).toBe(true);
   });
+
+  it('renews alertActive marker TTL on compliant pings while the incident stays open', async () => {
+    const dev = env.devices[3];
+    const stopOnRoute = await env.prisma.stop.findFirstOrThrow({
+      where: { route: { code: dev.routeCode } },
+      orderBy: { sequenceOrder: 'asc' },
+    });
+    const baseTime = Date.now() - 20_000;
+
+    // 1. Open an overspeed incident
+    await request(env.ctx.app)
+      .post('/api/v1/telemetry/ingest')
+      .set('X-Device-Id', dev.deviceUid)
+      .set('X-Device-Key', dev.apiKey)
+      .send({
+        recordedAt: new Date(baseTime).toISOString(),
+        seq: 1,
+        latitude: stopOnRoute.latitude,
+        longitude: stopOnRoute.longitude,
+        speedKmh: 84,
+        heading: 90,
+      })
+      .expect(200);
+
+    const markerKey = env.ctx.keys.alertActive(dev.busId, 'OVERSPEED');
+    await env.redis.expire(markerKey, 60);
+    expect(await env.redis.ttl(markerKey)).toBeLessThanOrEqual(60);
+
+    // 2. Single compliant ping keeps incident OPEN (streak=1 < 2) and renews TTL to 24h
+    await request(env.ctx.app)
+      .post('/api/v1/telemetry/ingest')
+      .set('X-Device-Id', dev.deviceUid)
+      .set('X-Device-Key', dev.apiKey)
+      .send({
+        recordedAt: new Date(baseTime + 5000).toISOString(),
+        seq: 2,
+        latitude: stopOnRoute.latitude,
+        longitude: stopOnRoute.longitude,
+        speedKmh: 40,
+        heading: 90,
+      })
+      .expect(200);
+
+    const renewedTtl = await env.redis.ttl(markerKey);
+    expect(renewedTtl).toBeGreaterThan(60);
+    expect(renewedTtl).toBeLessThanOrEqual(24 * 60 * 60);
+
+    const openAlert = await env.prisma.alert.findFirstOrThrow({
+      where: { busId: dev.busId, type: 'OVERSPEED' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(openAlert.status).toBe('OPEN');
+  });
 });
