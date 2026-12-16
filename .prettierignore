@@ -1,0 +1,13 @@
+node_modules
+dist
+build
+coverage
+package-lock.json
+tests/e2e/playwright-report
+tests/e2e/test-results
+tests/e2e/.auth
+tests/e2e/visual-snapshots
+docs/qa/screenshots
+*.sql
+*.lua
+*.png

@@ -14,7 +14,10 @@
     "dev:web": "npm run dev --workspace=@transitpulse/web",
     "dev:sim": "npm run dev --workspace=@transitpulse/simulator",
     "build": "npm run build --workspace=@transitpulse/shared && npm run build --workspace=@transitpulse/api && npm run build --workspace=@transitpulse/web && npm run build --workspace=@transitpulse/simulator",
+    "lint": "eslint .",
+    "format:check": "prettier --check \"apps/**/*.{ts,tsx}\" \"packages/**/*.ts\" \"tests/e2e/**/*.ts\"",
     "test": "npm run test --workspace=@transitpulse/api",
+    "test:coverage": "npm run test:coverage --workspace=@transitpulse/api",
     "db:migrate": "npm run db:migrate --workspace=@transitpulse/api",
     "db:seed": "npm run db:seed --workspace=@transitpulse/api",
     "test:e2e": "playwright test --config=tests/e2e/playwright.config.ts",
@@ -27,6 +30,13 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
-    "@playwright/test": "^1.66.0"
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
+    "@vitest/coverage-v8": "^2.1.9",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3",
+    "typescript-eslint": "^8.76.0"
   }
 }
