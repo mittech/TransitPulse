@@ -10,10 +10,6 @@
 | Document | Focus |
 | :--- | :--- |
 | **`UI_CONTROLS_AND_ACTIONS_REFERENCE.md`** *(this file)* | **Every button, filter, modal, drawer, and action across all 10 UI screens** (exact labels, RBAC, API calls, and UI reflection). |
-| [PROJECT_GUIDE_EXPLAINED.md](file:///c:/Projects/TransitPulse/docs/PROJECT_GUIDE_EXPLAINED.md) | Plain-language overview, setup, folder tree, end-to-end flow, page summaries, and architectural reasoning. |
-| [API_EXPLAINED_GUIDE.md](file:///c:/Projects/TransitPulse/docs/API_EXPLAINED_GUIDE.md) | Every REST endpoint and Socket.IO event explained (**what**, **why**, **who**, and **DB/Redis impact**). |
-| [UI_UX_DESIGN.md](file:///c:/Projects/TransitPulse/docs/UI_UX_DESIGN.md) | Phase 1 design system, control-room palette, typography, and screen blueprints. |
-| [FINAL_TECHNICAL_AUDIT.md](file:///c:/Projects/TransitPulse/docs/FINAL_TECHNICAL_AUDIT.md) | Independent 18-area technical audit with verified findings and action plan. |
 
 ---
 

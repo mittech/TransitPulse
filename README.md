@@ -61,8 +61,10 @@ DATABASE_URL="postgresql://transitpulse_admin:<POSTGRES_PASSWORD>@127.0.0.1:5432
 
 ## Verification
 
+- **Lint & format checks:** `npm run lint` and `npm run format:check`
 - **Build all workspaces:** `npm run build`
 - **Run Vitest + Supertest suite (isolated `transitpulse_test` DB + Redis DB 1):** `npm test`
+- **Run API suite with coverage (`apps/api/coverage`):** `npm run test:coverage`
 - **Run Playwright E2E & Accessibility suite (with API, simulator, and web app running):**
   - Full cross-browser suite (`chromium`, `firefox`, `webkit`, `mobile-chrome`, `tablet`): `npm run test:e2e`
   - Sequential `@smoke` gate: `npm run test:e2e:smoke -- --workers=1`
