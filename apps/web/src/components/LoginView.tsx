@@ -68,9 +68,14 @@ export const LoginView: React.FC = () => {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">Email</label>
+              <label htmlFor="login-email" className="block text-xs font-medium text-slate-300 mb-1.5">
+                Email
+              </label>
               <input
+                id="login-email"
+                name="email"
                 type="email"
+                autoComplete="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -80,10 +85,15 @@ export const LoginView: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">Password</label>
+              <label htmlFor="login-password" className="block text-xs font-medium text-slate-300 mb-1.5">
+                Password
+              </label>
               <div className="relative">
                 <input
+                  id="login-password"
+                  name="password"
                   type="password"
+                  autoComplete="current-password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -103,7 +113,7 @@ export const LoginView: React.FC = () => {
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 py-2.5 text-sm font-medium text-white transition-colors flex items-center justify-center gap-2"
+              className="w-full rounded-lg bg-sky-700 hover:bg-sky-600 disabled:opacity-50 py-2.5 text-sm font-medium text-white transition-colors flex items-center justify-center gap-2"
             >
               <Activity className="w-4 h-4" />
               {loading ? 'Authenticating...' : 'Enter Operations Console'}
@@ -135,7 +145,7 @@ export const LoginView: React.FC = () => {
         </div>
       </div>
 
-      <div className="text-center text-[11px] text-slate-500 font-mono">
+      <div className="text-center text-[11px] text-slate-400 font-mono">
         TransitPulse · Modular Monolith + PostGIS 3.5 + Redis 7.4 + H3 Spatial Engine
       </div>
     </div>

@@ -62,6 +62,7 @@ export const AuditLogsPage: React.FC = () => {
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <input
           type="text"
+          aria-label="Filter by action"
           value={actionFilter}
           onChange={(e) => {
             setActionFilter(e.target.value);
@@ -71,6 +72,7 @@ export const AuditLogsPage: React.FC = () => {
           className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-slate-100 w-60"
         />
         <select
+          aria-label="Filter by resource type"
           value={resourceFilter}
           onChange={(e) => {
             setResourceFilter(e.target.value);
@@ -109,7 +111,12 @@ export const AuditLogsPage: React.FC = () => {
       </div>
 
       <div className="rounded-xl border border-slate-800 bg-[#0D1424] overflow-hidden">
-        <div className="overflow-x-auto">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Audit logs table"
+          className="overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+        >
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-900/80 text-slate-400 font-mono text-[11px] uppercase">
               <tr>
@@ -124,13 +131,13 @@ export const AuditLogsPage: React.FC = () => {
             <tbody className="divide-y divide-slate-800/80">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
                     Loading audit trail...
                   </td>
                 </tr>
               ) : logs.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
                     No audit records match current filter.
                   </td>
                 </tr>
@@ -208,25 +215,25 @@ export const AuditLogsPage: React.FC = () => {
           </div>
           <div className="space-y-1.5 font-mono text-[11px]">
             <div>
-              <span className="text-slate-500">Actor: </span>
+              <span className="text-slate-400">Actor: </span>
               <span className="text-slate-200">{selectedLog.actor?.email ?? 'anonymous'}</span>
             </div>
             <div>
-              <span className="text-slate-500">Role: </span>
+              <span className="text-slate-400">Role: </span>
               <span className="text-slate-200">{selectedLog.actorRole}</span>
             </div>
             <div>
-              <span className="text-slate-500">Resource: </span>
+              <span className="text-slate-400">Resource: </span>
               <span className="text-slate-200">
                 {selectedLog.resourceType} ({selectedLog.resourceId ?? '—'})
               </span>
             </div>
             <div>
-              <span className="text-slate-500">IP: </span>
+              <span className="text-slate-400">IP: </span>
               <span className="text-slate-300">{selectedLog.ipAddress ?? '—'}</span>
             </div>
             <div>
-              <span className="text-slate-500">Request ID: </span>
+              <span className="text-slate-400">Request ID: </span>
               <span className="text-slate-300">{selectedLog.requestId ?? '—'}</span>
             </div>
           </div>

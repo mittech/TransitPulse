@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -12,11 +12,13 @@ import {
   LayoutDashboard,
   LogOut,
   Map as MapIcon,
+  Menu,
   Radio,
   RefreshCw,
   Route,
   Shield,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { SIMULATION_DISCLAIMER } from '@transitpulse/shared';
 import { TransitProvider, useTransit } from './context/TransitContext';
@@ -32,6 +34,23 @@ import { AuditLogsPage } from './pages/AuditLogsPage';
 
 type NavKey = 'overview' | 'live' | 'fleet' | 'devices' | 'routes' | 'trips' | 'alerts' | 'audit';
 
+const VALID_NAVS = new Set<NavKey>([
+  'overview',
+  'live',
+  'fleet',
+  'devices',
+  'routes',
+  'trips',
+  'alerts',
+  'audit',
+]);
+
+function readNavFromLocation(): NavKey {
+  if (typeof window === 'undefined') return 'live';
+  const slug = window.location.pathname.replace(/^\/+|\/+$/g, '') as NavKey;
+  return VALID_NAVS.has(slug) ? slug : 'live';
+}
+
 const ControlRoomShell: React.FC = () => {
   const {
     user,
@@ -46,9 +65,51 @@ const ControlRoomShell: React.FC = () => {
     refreshAllSnapshots,
     setSelectedBusId,
   } = useTransit();
-  const [activeNav, setActiveNav] = useState<NavKey>('live');
+  const [activeNav, setActiveNav] = useState<NavKey>(readNavFromLocation);
   const [tripBusId, setTripBusId] = useState<string | null>(null);
-  const [sidebarExpanded, setSidebarExpanded] = useState<boolean>(true);
+  const [sidebarExpanded, setSidebarExpanded] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
+  );
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const navigateTo = useCallback((key: NavKey, replace = false) => {
+    setActiveNav(key);
+    setMobileMenuOpen(false);
+    if (typeof window !== 'undefined') {
+      const targetPath = `/${key}`;
+      if (window.location.pathname !== targetPath) {
+        if (replace) {
+          window.history.replaceState({ nav: key }, '', targetPath);
+        } else {
+          window.history.pushState({ nav: key }, '', targetPath);
+        }
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setActiveNav(readNavFromLocation());
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (!user) {
+      setTripBusId(null);
+      setMobileMenuOpen(false);
+      setActiveNav('live');
+      if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+        window.history.replaceState(null, '', '/');
+      }
+    } else if (activeNav === 'audit' && user.role !== 'ADMIN') {
+      navigateTo('live', true);
+    } else if (typeof window !== 'undefined' && window.location.pathname === '/') {
+      navigateTo(activeNav, true);
+    }
+  }, [authReady, user, activeNav, navigateTo]);
 
   if (!authReady) {
     return (
@@ -99,6 +160,14 @@ const ControlRoomShell: React.FC = () => {
       {/* Persistent Top Command Bar */}
       <header className="h-12 shrink-0 border-b border-slate-800 bg-[#0B1220] px-3 sm:px-4 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            className="md:hidden p-1.5 rounded border border-slate-800 hover:bg-slate-800 text-slate-300"
+            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          >
+            {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          </button>
           <div className="flex items-center gap-2 shrink-0">
             <Radio className="w-4 h-4 text-sky-400" />
             <span className="font-semibold text-sm tracking-wide">TransitPulse</span>
@@ -146,7 +215,7 @@ const ControlRoomShell: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setActiveNav('alerts')}
+            onClick={() => navigateTo('alerts')}
             className={`px-2 py-0.5 rounded border tabular-nums text-[11px] ${
               openAlertsCount > 0
                 ? 'bg-red-500/15 text-red-300 border-red-500/30 hover:bg-red-500/25'
@@ -203,13 +272,23 @@ const ControlRoomShell: React.FC = () => {
         </div>
       )}
 
-      {/* Body: Expandable Sidebar + Active Workspace */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
+      {/* Body: Responsive Drawer (mobile) + Expandable Sidebar (tablet/desktop) + Active Workspace */}
+      <div className="flex-1 flex min-h-0 overflow-hidden relative">
+        {mobileMenuOpen && (
+          <div
+            className="fixed inset-x-0 bottom-0 top-12 z-[1050] bg-black/60 md:hidden"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+        )}
         <aside
           aria-label="Primary Navigation"
           className={`${
-            sidebarExpanded ? 'w-48' : 'w-16'
-          } shrink-0 border-r border-slate-800 bg-[#0B1220] flex flex-col justify-between py-3 transition-all duration-150`}
+            mobileMenuOpen
+              ? 'fixed inset-y-12 left-0 z-[1100] flex w-56 shadow-2xl'
+              : 'hidden md:flex'
+          } ${
+            sidebarExpanded ? 'md:w-48' : 'md:w-16'
+          } shrink-0 border-r border-slate-800 bg-[#0B1220] flex-col justify-between py-3 transition-all duration-150`}
         >
           <nav className="px-2 space-y-1 overflow-y-auto">
             {visibleNav.map((item) => {
@@ -220,9 +299,10 @@ const ControlRoomShell: React.FC = () => {
                   type="button"
                   onClick={() => {
                     if (item.key !== 'trips') setTripBusId(null);
-                    setActiveNav(item.key);
+                    navigateTo(item.key);
                   }}
-                  title={!sidebarExpanded ? item.label : undefined}
+                  title={!sidebarExpanded && !mobileMenuOpen ? item.label : undefined}
+                  aria-label={item.label}
                   aria-current={active ? 'page' : undefined}
                   className={`w-full px-2.5 py-2 rounded-lg flex items-center justify-between gap-2.5 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
                     active
@@ -232,9 +312,11 @@ const ControlRoomShell: React.FC = () => {
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
                     {item.icon}
-                    {sidebarExpanded && <span className="truncate">{item.label}</span>}
+                    {(sidebarExpanded || mobileMenuOpen) && (
+                      <span className="truncate">{item.label}</span>
+                    )}
                   </span>
-                  {sidebarExpanded && item.badge !== undefined && (
+                  {(sidebarExpanded || mobileMenuOpen) && item.badge !== undefined && (
                     <span className="font-mono text-[10px] px-1.5 py-0.2 rounded bg-red-500/20 text-red-300 border border-red-500/30">
                       {item.badge}
                     </span>
@@ -244,7 +326,7 @@ const ControlRoomShell: React.FC = () => {
             })}
           </nav>
 
-          <div className="px-2 pt-2 border-t border-slate-800/80">
+          <div className="hidden md:block px-2 pt-2 border-t border-slate-800/80">
             <button
               type="button"
               onClick={() => setSidebarExpanded((v) => !v)}
@@ -265,10 +347,10 @@ const ControlRoomShell: React.FC = () => {
         <main className="flex-1 min-w-0 min-h-0 overflow-hidden">
           {activeNav === 'overview' && (
             <OverviewPage
-              onNavigateLive={() => setActiveNav('live')}
+              onNavigateLive={() => navigateTo('live')}
               onSelectBusAndGoLive={(busId) => {
                 setSelectedBusId(busId);
-                setActiveNav('live');
+                navigateTo('live');
               }}
             />
           )}
@@ -276,7 +358,7 @@ const ControlRoomShell: React.FC = () => {
             <LiveTrackingPage
               onOpenTripHistory={(busId) => {
                 setTripBusId(busId);
-                setActiveNav('trips');
+                navigateTo('trips');
               }}
             />
           )}

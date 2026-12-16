@@ -44,10 +44,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   ).length;
   const alertingOnlineCount = Math.max(0, onlineCount - healthyOnlineCount);
 
-  const maxBucketSpeed = Math.max(
-    70,
-    ...analyticsSeries.map((b) => Math.max(b.avgSpeedKmh, b.maxSpeedKmh)),
-  );
+  const avgSpeeds = analyticsSeries.map((b) => b.avgSpeedKmh);
+  const minBucketAvg = avgSpeeds.length ? Math.min(...avgSpeeds) : 0;
+  const maxBucketAvg = avgSpeeds.length ? Math.max(...avgSpeeds) : 40;
+  const bucketSpeedSpan = Math.max(8, maxBucketAvg - minBucketAvg);
 
   return (
     <div className="p-5 space-y-5 overflow-y-auto h-full">
@@ -66,7 +66,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <div className="mt-2 font-mono text-2xl font-semibold text-slate-100 tabular-nums">
             {totalCount}
           </div>
-          <div className="mt-1 text-[11px] font-mono text-slate-500">
+          <div className="mt-1 text-[11px] font-mono text-slate-400">
             {overview?.activeTrips ?? 0} active trips
           </div>
         </div>
@@ -92,7 +92,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <div className="mt-2 font-mono text-2xl font-semibold text-slate-300 tabular-nums">
             {offlineCount}
           </div>
-          <div className="mt-1 text-[11px] text-slate-500">TTL &gt; 20s expired</div>
+          <div className="mt-1 text-[11px] text-slate-400">TTL &gt; 20s expired</div>
         </div>
 
         <div className="rounded-xl border border-slate-800 bg-[#0D1424] p-4">
@@ -117,7 +117,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             {overview?.avgFleetSpeedKmh ?? 0}{' '}
             <span className="text-xs text-slate-400">km/h</span>
           </div>
-          <div className="mt-1 text-[11px] text-slate-500">Live online average</div>
+          <div className="mt-1 text-[11px] text-slate-400">Live online average</div>
         </div>
 
         <div className="rounded-xl border border-slate-800 bg-[#0D1424] p-4">
@@ -128,7 +128,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <div className="mt-2 font-mono text-2xl font-semibold text-slate-100 tabular-nums">
             {heatmapCells.length}
           </div>
-          <div className="mt-1 text-[11px] text-slate-500">Res 8 (~0.74 km²)</div>
+          <div className="mt-1 text-[11px] text-slate-400">Res 8 (~0.74 km²)</div>
         </div>
       </div>
 
@@ -201,13 +201,19 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
 
           {analyticsSeries.length === 0 ? (
-            <div className="h-24 flex items-center justify-center text-xs text-slate-500 border border-dashed border-slate-800 rounded-lg">
+            <div className="h-24 flex items-center justify-center text-xs text-slate-400 border border-dashed border-slate-800 rounded-lg">
               No historical telemetry buckets recorded in the last 60 minutes yet.
             </div>
           ) : (
             <div className="flex items-end gap-2 h-28 pt-2">
               {analyticsSeries.map((b) => {
-                const avgPct = Math.max(6, Math.round((b.avgSpeedKmh / maxBucketSpeed) * 100));
+                const avgPct = Math.max(
+                  20,
+                  Math.min(
+                    96,
+                    Math.round(25 + ((b.avgSpeedKmh - minBucketAvg) / bucketSpeedSpan) * 70),
+                  ),
+                );
                 const alertSum = b.overspeedAlerts + b.deviationAlerts;
                 return (
                   <div
@@ -229,7 +235,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                         </span>
                       )}
                     </div>
-                    <span className="text-[10px] font-mono text-slate-500 truncate tabular-nums">
+                    <span className="text-[10px] font-mono text-slate-400 truncate tabular-nums">
                       {new Date(b.bucket).toLocaleTimeString('en-IN', {
                         hour: '2-digit',
                         minute: '2-digit',
@@ -278,7 +284,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                       </td>
                       <td className="px-4 py-2.5 font-mono tabular-nums">
                         <span className="text-emerald-400">{r.onlineBuses}</span>
-                        <span className="text-slate-500"> / {r.totalBuses}</span>
+                        <span className="text-slate-400"> / {r.totalBuses}</span>
                       </td>
                       <td className="px-4 py-2.5 font-mono text-slate-300 tabular-nums">
                         {r.avgSpeedKmh} km/h
@@ -326,7 +332,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
           <div className="p-3 space-y-2.5 overflow-y-auto flex-1">
             {openAlerts.length === 0 ? (
-              <div className="py-16 text-center text-xs text-slate-500 flex flex-col items-center gap-2">
+              <div className="py-16 text-center text-xs text-slate-400 flex flex-col items-center gap-2">
                 <CheckCircle2 className="w-6 h-6 text-emerald-500/60" />
                 No active overspeed or route deviation incidents.
               </div>
@@ -366,7 +372,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                   </div>
                   <p className="text-xs text-slate-300">{a.message}</p>
                   <div className="flex items-center justify-between pt-1">
-                    <span className="text-[10px] font-mono text-slate-500">
+                    <span className="text-[10px] font-mono text-slate-400">
                       Status: {a.status} · First seen{' '}
                       {new Date(a.firstSeenAt || a.createdAt).toLocaleTimeString('en-IN')}
                     </span>

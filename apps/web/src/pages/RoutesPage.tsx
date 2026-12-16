@@ -102,7 +102,7 @@ export const RoutesPage: React.FC = () => {
                 </span>
                 <span className="font-mono text-[11px] tabular-nums">
                   <span className="text-emerald-400">{r.onlineBusCount}</span>
-                  <span className="text-slate-500">/{r.busCount} online</span>
+                  <span className="text-slate-400">/{r.busCount} online</span>
                   <span className="text-slate-400"> · {(r.distanceMeters / 1000).toFixed(1)} km</span>
                 </span>
               </div>
@@ -149,7 +149,7 @@ export const RoutesPage: React.FC = () => {
                         </span>
                       )}
                     </span>
-                    <span className="font-mono text-[10px] text-slate-500 tabular-nums">
+                    <span className="font-mono text-[10px] text-slate-400 tabular-nums">
                       {s.latitude.toFixed(4)}, {s.longitude.toFixed(4)}
                     </span>
                   </li>
@@ -163,8 +163,12 @@ export const RoutesPage: React.FC = () => {
                 >
                   <div className="grid grid-cols-3 gap-2 items-end">
                     <div>
-                      <label className="block text-[10px] text-slate-400 mb-1">Max Speed (km/h)</label>
+                      <label htmlFor="route-max-speed" className="block text-[10px] text-slate-400 mb-1">
+                        Max Speed (km/h)
+                      </label>
                       <input
+                        id="route-max-speed"
+                        name="maxSpeedKmh"
                         type="number"
                         min={10}
                         max={140}
@@ -174,8 +178,12 @@ export const RoutesPage: React.FC = () => {
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] text-slate-400 mb-1">Deviation (m)</label>
+                      <label htmlFor="route-dev-meters" className="block text-[10px] text-slate-400 mb-1">
+                        Deviation (m)
+                      </label>
                       <input
+                        id="route-dev-meters"
+                        name="deviationThresholdMeters"
                         type="number"
                         min={20}
                         max={2000}
@@ -187,7 +195,7 @@ export const RoutesPage: React.FC = () => {
                     <button
                       type="submit"
                       disabled={saving}
-                      className="rounded bg-sky-600 hover:bg-sky-500 py-1.5 px-2.5 text-xs font-medium text-white"
+                      className="rounded bg-sky-700 hover:bg-sky-600 py-1.5 px-2.5 text-xs font-medium text-white"
                     >
                       {saving ? 'Saving...' : 'Update Rules'}
                     </button>

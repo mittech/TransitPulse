@@ -18,7 +18,12 @@
 
 /* Optional crisp dark-mode map filter for OpenStreetMap tiles in control-room view */
 .tp-map-dark .leaflet-tile-pane {
-  filter: invert(100%) hue-rotate(180deg) brightness(90%) contrast(92%) saturate(75%);
+  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%) saturate(75%);
+}
+
+.tp-map-dark .leaflet-container img.leaflet-tile,
+.tp-map-dark.leaflet-container img.leaflet-tile {
+  mix-blend-mode: normal;
 }
 
 .leaflet-container {
@@ -31,6 +36,16 @@
   background: #0f172a;
   color: #f1f5f9;
   border: 1px solid #1e293b;
+}
+
+.leaflet-container .leaflet-control-attribution {
+  background: rgba(11, 18, 32, 0.92);
+  color: #cbd5e1;
+}
+
+.leaflet-container .leaflet-control-attribution a {
+  color: #38bdf8;
+  text-decoration: underline;
 }
 
 /* Custom subtle scrollbars */

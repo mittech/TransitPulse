@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowUpDown, Copy, KeyRound, Plus, RefreshCw, ShieldAlert, X } from 'lucide-react';
-import { apiFetch } from '../api/client';
+import { apiFetch, fetchAllBuses } from '../api/client';
 import { useTransit } from '../context/TransitContext';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PageHeader } from '../components/PageHeader';
@@ -36,12 +36,12 @@ export const DevicesPage: React.FC = () => {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [devRes, busRes] = await Promise.all([
+      const [devRes, allBuses] = await Promise.all([
         apiFetch<{ data: DeviceItem[] }>('/api/v1/devices'),
-        apiFetch<{ data: BusItem[] }>('/api/v1/buses?limit=100'),
+        fetchAllBuses<BusItem>(),
       ]);
       setDevices(devRes.data);
-      setBuses(busRes.data);
+      setBuses(allBuses);
     } finally {
       setLoading(false);
     }
@@ -155,7 +155,7 @@ export const DevicesPage: React.FC = () => {
                   setCreateError(null);
                   setCreateOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 px-3 py-1.5 text-xs font-medium text-white"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 px-3 py-1.5 text-xs font-medium text-white"
               >
                 <Plus className="w-3.5 h-3.5" /> Provision Device
               </button>
@@ -196,6 +196,7 @@ export const DevicesPage: React.FC = () => {
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <input
           type="text"
+          aria-label="Search device UID or bus"
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
@@ -205,6 +206,7 @@ export const DevicesPage: React.FC = () => {
           className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-slate-100 w-56 focus:outline-none focus:border-sky-500"
         />
         <select
+          aria-label="Filter devices by status"
           value={statusFilter}
           onChange={(e) => {
             setStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED');
@@ -244,13 +246,13 @@ export const DevicesPage: React.FC = () => {
             <tbody className="divide-y divide-slate-800/80">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
                     Loading GPS devices...
                   </td>
                 </tr>
               ) : paginated.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
                     No devices match current filter.
                   </td>
                 </tr>
@@ -405,8 +407,12 @@ export const DevicesPage: React.FC = () => {
           >
             <h3 className="text-sm font-semibold text-slate-100">Provision GPS Device</h3>
             <div>
-              <label className="block text-slate-400 mb-1">Device UID</label>
+              <label htmlFor="device-uid" className="block text-slate-400 mb-1">
+                Device UID
+              </label>
               <input
+                id="device-uid"
+                name="deviceUid"
                 required
                 minLength={3}
                 value={newUid}
@@ -415,15 +421,19 @@ export const DevicesPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-slate-400 mb-1">Bind to Bus (optional)</label>
+              <label htmlFor="device-bus-bind" className="block text-slate-400 mb-1">
+                Bind to Bus (optional)
+              </label>
               <select
+                id="device-bus-bind"
+                name="busId"
                 value={newBusId}
                 onChange={(e) => setNewBusId(e.target.value)}
                 className="w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
               >
                 <option value="">Unbound</option>
                 {buses
-                  .filter((b) => !b.device)
+                  .filter((b) => !b.device && b.operationalStatus !== 'RETIRED')
                   .map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.fleetNumber}
@@ -440,7 +450,7 @@ export const DevicesPage: React.FC = () => {
               >
                 Cancel
               </button>
-              <button type="submit" className="px-3 py-1.5 rounded bg-sky-600 text-white font-medium">
+              <button type="submit" className="px-3 py-1.5 rounded bg-sky-700 hover:bg-sky-600 text-white font-medium">
                 Generate Key
               </button>
             </div>
@@ -512,7 +522,7 @@ export const DevicesPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setRevealedCred(null)}
-                className="px-4 py-1.5 rounded bg-sky-600 text-white font-medium"
+                className="px-4 py-1.5 rounded bg-sky-700 hover:bg-sky-600 text-white font-medium"
               >
                 I Have Stored It
               </button>

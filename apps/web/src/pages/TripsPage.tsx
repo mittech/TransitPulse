@@ -3,6 +3,7 @@ import L from 'leaflet';
 import { Clock, Gauge, Pause, Play, RefreshCw, RotateCcw, Route as RouteIcon } from 'lucide-react';
 import { AHMEDABAD_CENTER } from '@transitpulse/shared';
 import { apiFetch } from '../api/client';
+import { useTransit } from '../context/TransitContext';
 import { PageHeader } from '../components/PageHeader';
 import type { TripItem, TripTelemetryResponse } from '../types/models';
 
@@ -32,7 +33,11 @@ function formatDuration(startIso: string, endIso: string | null): string {
 }
 
 export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
+  const { buses, routes } = useTransit();
   const [trips, setTrips] = useState<TripItem[]>([]);
+  const [busFilter, setBusFilter] = useState<string>(initialBusId ?? '');
+  const [routeFilter, setRouteFilter] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<string>('');
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<TripTelemetryResponse | null>(null);
   const [cursorIndex, setCursorIndex] = useState<number>(0);
@@ -44,14 +49,21 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
   const layerRef = useRef<L.LayerGroup | null>(null);
   const cursorMarkerRef = useRef<L.CircleMarker | null>(null);
 
+  useEffect(() => {
+    if (initialBusId) setBusFilter(initialBusId);
+  }, [initialBusId]);
+
   const loadTrips = useCallback(async () => {
-    const query = initialBusId ? `?busId=${initialBusId}&limit=50` : '?limit=50';
-    const res = await apiFetch<{ data: TripItem[] }>(`/api/v1/trips${query}`);
+    const params = new URLSearchParams({ limit: '50' });
+    if (busFilter) params.set('busId', busFilter);
+    if (routeFilter) params.set('routeId', routeFilter);
+    if (statusFilter) params.set('status', statusFilter);
+    const res = await apiFetch<{ data: TripItem[] }>(`/api/v1/trips?${params.toString()}`);
     setTrips(res.data);
-    if (res.data.length > 0 && !selectedTripId) {
+    if (res.data.length > 0 && (!selectedTripId || !res.data.some((t) => t.id === selectedTripId))) {
       setSelectedTripId(res.data[0].id);
     }
-  }, [initialBusId, selectedTripId]);
+  }, [busFilter, routeFilter, statusFilter, selectedTripId]);
 
   useEffect(() => {
     void loadTrips();
@@ -232,21 +244,61 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
         title="Trip History & Breadcrumb Replay"
         subtitle="Chronological GPS trajectory playback comparing planned PostGIS corridors against validated travel segments."
         actions={
-          <button
-            type="button"
-            onClick={() => void loadTrips()}
-            className="rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 p-1.5 text-slate-300"
-            title="Refresh trips"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <select
+              aria-label="Filter trips by bus"
+              value={busFilter}
+              onChange={(e) => setBusFilter(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-200"
+            >
+              <option value="">All Buses</option>
+              {buses.map((b) => (
+                <option key={b.busId} value={b.busId}>
+                  {b.fleetNumber}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filter trips by route"
+              value={routeFilter}
+              onChange={(e) => setRouteFilter(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-200"
+            >
+              <option value="">All Routes</option>
+              {routes.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.code}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filter trips by status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-200"
+            >
+              <option value="">All Statuses</option>
+              <option value="IN_PROGRESS">IN_PROGRESS</option>
+              <option value="COMPLETED">COMPLETED</option>
+              <option value="SCHEDULED">SCHEDULED</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => void loadTrips()}
+              className="rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 p-1.5 text-slate-300"
+              title="Refresh trips"
+              aria-label="Refresh trips"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+          </div>
         }
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1 min-h-0">
         <div className="lg:col-span-4 rounded-xl border border-slate-800 bg-[#0D1424] overflow-y-auto divide-y divide-slate-800/70">
           {trips.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-500">No trips found.</div>
+            <div className="p-8 text-center text-xs text-slate-400">No trips found.</div>
           ) : (
             trips.map((t) => (
               <button
@@ -266,7 +318,7 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
                 <div className="text-[11px] font-mono text-slate-400 mt-1">
                   {t.route.code} · {t.pointCount} pts · {(t.distanceMeters / 1000).toFixed(2)} km
                 </div>
-                <div className="text-[10px] font-mono text-slate-500 mt-1 tabular-nums flex justify-between">
+                <div className="text-[10px] font-mono text-slate-400 mt-1 tabular-nums flex justify-between">
                   <span>Duration {formatDuration(t.startedAt, t.endedAt)}</span>
                   <span>
                     Max {t.maxSpeedKmh.toFixed(1)} km/h · {t.alertCount} alerts
@@ -334,7 +386,7 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
                 setPlaying((p) => !p);
               }}
               disabled={!trajectoryStats.chronological.length}
-              className="inline-flex items-center gap-1.5 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-40 px-3 py-1.5 text-white font-medium"
+              className="inline-flex items-center gap-1.5 rounded bg-sky-700 hover:bg-sky-600 disabled:opacity-40 px-3 py-1.5 text-white font-medium"
             >
               {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
               {playing ? 'Pause' : 'Replay'}
@@ -359,7 +411,7 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
                   onClick={() => setPlaybackSpeed(spd)}
                   className={`px-2 py-1 ${
                     playbackSpeed === spd
-                      ? 'bg-sky-600 text-white'
+                      ? 'bg-sky-700 text-white'
                       : 'bg-slate-900 text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -370,6 +422,7 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
 
             <input
               type="range"
+              aria-label="Trip replay timeline position"
               min={0}
               max={Math.max(0, trajectoryStats.chronological.length - 1)}
               value={cursorIndex}

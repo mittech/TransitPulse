@@ -110,7 +110,7 @@ export const LiveTrackingPage: React.FC<LiveTrackingPageProps> = ({ onOpenTripHi
         />
 
         {/* Floating Top-Left Filter & Map Action Bar */}
-        <div className="absolute top-3 left-14 z-[500] flex flex-wrap items-center gap-2 bg-[#0B1220]/92 backdrop-blur border border-slate-700/80 rounded-xl px-3 py-2">
+        <div className="absolute top-2 sm:top-3 left-12 right-2 sm:left-14 sm:right-auto z-[500] flex flex-wrap items-center gap-1.5 sm:gap-2 bg-[#0B1220]/95 backdrop-blur border border-slate-700/80 rounded-xl px-2.5 sm:px-3 py-2">
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
             <input
@@ -145,7 +145,7 @@ export const LiveTrackingPage: React.FC<LiveTrackingPageProps> = ({ onOpenTripHi
                 onClick={() => setStatusFilter(st)}
                 className={`px-2.5 py-1 ${
                   statusFilter === st
-                    ? 'bg-sky-600 text-white'
+                    ? 'bg-sky-700 text-white'
                     : 'bg-slate-900 text-slate-400 hover:text-slate-200'
                 }`}
               >
@@ -190,7 +190,7 @@ export const LiveTrackingPage: React.FC<LiveTrackingPageProps> = ({ onOpenTripHi
         </div>
 
         {/* Floating Bottom-Left Map Layers & H3 Density Legend */}
-        <div className="absolute bottom-4 left-4 z-[500] bg-[#0B1220]/92 backdrop-blur border border-slate-700/80 rounded-xl p-3 space-y-2.5 text-xs max-w-xs">
+        <div className="absolute bottom-7 sm:bottom-4 left-2 sm:left-4 z-[500] bg-[#0B1220]/95 backdrop-blur border border-slate-700/80 rounded-xl p-2.5 sm:p-3 space-y-2 text-xs max-w-[260px] sm:max-w-xs max-h-[42vh] overflow-y-auto shadow-xl">
           <div className="flex items-center justify-between gap-4 text-[11px] font-mono uppercase text-slate-400">
             <span className="flex items-center gap-1.5">
               <Layers className="w-3.5 h-3.5 text-sky-400" /> Layers
@@ -198,9 +198,11 @@ export const LiveTrackingPage: React.FC<LiveTrackingPageProps> = ({ onOpenTripHi
             <button
               type="button"
               onClick={() => setDarkTiles((v) => !v)}
-              className="flex items-center gap-1 text-slate-300 hover:text-sky-400"
+              aria-pressed={darkTiles}
+              title={darkTiles ? 'Switch to light OpenStreetMap tiles' : 'Switch to dark control-room map tiles'}
+              className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-slate-200 hover:border-sky-500/60 hover:text-sky-300"
             >
-              {darkTiles ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
+              {darkTiles ? <Moon className="w-3.5 h-3.5 text-sky-400" /> : <Sun className="w-3.5 h-3.5 text-amber-400" />}
               {darkTiles ? 'Dark' : 'OSM'}
             </button>
           </div>
@@ -246,7 +248,7 @@ export const LiveTrackingPage: React.FC<LiveTrackingPageProps> = ({ onOpenTripHi
               <span><span className="text-emerald-400">●</span> Online</span>
               <span><span className="text-amber-400">●</span> SPD</span>
               <span><span className="text-rose-400">●</span> DEV</span>
-              <span><span className="text-slate-500">●</span> Offline</span>
+              <span><span className="text-slate-400">●</span> Offline</span>
             </div>
           </div>
         </div>
@@ -274,7 +276,7 @@ export const LiveTrackingPage: React.FC<LiveTrackingPageProps> = ({ onOpenTripHi
           </div>
           <div className="mt-2 space-y-1.5 max-h-48 overflow-y-auto">
             {openAlerts.length === 0 ? (
-              <div className="text-[11px] text-slate-500 py-2">All corridors nominal.</div>
+              <div className="text-[11px] text-slate-400 py-2">All corridors nominal.</div>
             ) : (
               openAlerts.map((a) => (
                 <div
@@ -353,7 +355,7 @@ export const LiveTrackingPage: React.FC<LiveTrackingPageProps> = ({ onOpenTripHi
               </div>
               <div className="text-right font-mono tabular-nums">
                 <div className="text-xs text-slate-200">{b.speedKmh.toFixed(0)} km/h</div>
-                <div className="text-[10px] text-slate-500">{b.status}</div>
+                <div className="text-[10px] text-slate-400">{b.status}</div>
               </div>
             </button>
           ))}

@@ -38,7 +38,7 @@ function buildBusIcon(bus: LiveBusState, state: MarkerVisualState, isSelected: b
     ONLINE: { color: '#10B981', badge: '' },
     OVERSPEED: { color: '#F59E0B', badge: 'SPD' },
     DEVIATION: { color: '#F43F5E', badge: 'DEV' },
-    OFFLINE: { color: '#64748B', badge: 'OFF' },
+    OFFLINE: { color: '#94A3B8', badge: 'OFF' },
   };
   const { color, badge } = palette[state];
   const ring = isSelected ? 'box-shadow: 0 0 0 3px rgba(56,189,248,0.95);' : '';
@@ -124,6 +124,11 @@ export const LiveMapCanvas: React.FC<LiveMapCanvasProps> = ({
   const routesLayerRef = useRef<L.LayerGroup | null>(null);
   const stopsLayerRef = useRef<L.LayerGroup | null>(null);
   const heatmapLayerRef = useRef<L.LayerGroup | null>(null);
+  const heatEntriesRef = useRef<Map<string, { polygon: L.Polygon; badge: L.Marker; count: number }>>(
+    new Map(),
+  );
+  const busesRef = useRef<LiveBusState[]>(buses);
+  busesRef.current = buses;
   const busLayerRef = useRef<L.LayerGroup | null>(null);
   const busMarkersRef = useRef<Map<string, L.Marker>>(new Map());
 
@@ -165,6 +170,7 @@ export const LiveMapCanvas: React.FC<LiveMapCanvasProps> = ({
       map.remove();
       mapRef.current = null;
       busMarkersRef.current.clear();
+      heatEntriesRef.current.clear();
     };
   }, [interactive]);
 
@@ -218,7 +224,7 @@ export const LiveMapCanvas: React.FC<LiveMapCanvasProps> = ({
           L.marker(end, {
             icon: L.divIcon({
               className: '',
-              html: `<div style="transform:translate(-50%,-50%);padding:2px 6px;border-radius:4px;background:#F43F5E;color:#FFF1F2;font-family:JetBrains Mono,monospace;font-size:10px;font-weight:700;border:1px solid #FFE4E6;">END</div>`,
+              html: `<div style="transform:translate(-50%,-50%);padding:2px 6px;border-radius:4px;background:#BE123C;color:#FFF1F2;font-family:JetBrains Mono,monospace;font-size:10px;font-weight:700;border:1px solid #FFE4E6;">END</div>`,
             }),
           })
             .bindTooltip(`${r.code} Terminal`)
@@ -243,16 +249,21 @@ export const LiveMapCanvas: React.FC<LiveMapCanvasProps> = ({
     }
   }, [routes, showRoutes, showStops, showDeviationBuffer, showStartEnd, routeFilterId]);
 
-  // Render H3 Heatmap Hexagons with visible density counts & clickable popup
+  // Render & update H3 Heatmap Hexagons in-place so 5s ticks never tear down clickable layers
   useEffect(() => {
     const heatLayer = heatmapLayerRef.current;
     if (!heatLayer) return;
-    heatLayer.clearLayers();
 
-    if (!showHeatmap) return;
+    if (!showHeatmap) {
+      heatLayer.clearLayers();
+      heatEntriesRef.current.clear();
+      return;
+    }
 
-    for (const cell of heatmapCells) {
-      const hexBuses = buses.filter((b) => b.status === 'ONLINE' && b.h3Index === cell.h3Index);
+    const buildPopupHtml = (cell: HeatmapCell) => {
+      const hexBuses = busesRef.current.filter(
+        (b) => b.status === 'ONLINE' && b.h3Index === cell.h3Index,
+      );
       const busListHtml =
         hexBuses.length > 0
           ? hexBuses
@@ -263,7 +274,7 @@ export const LiveMapCanvas: React.FC<LiveMapCanvasProps> = ({
               .join('')
           : '<div style="color:#94a3b8;">Active in cell</div>';
 
-      const popupHtml = `
+      return `
         <div style="font-family:JetBrains Mono,monospace;font-size:11px;min-width:190px;">
           <div style="color:#38BDF8;font-weight:700;">H3 Cell ${cell.h3Index}</div>
           <div style="margin-top:2px;color:#e2e8f0;">Density: <strong>${cell.busCount}</strong> active bus${cell.busCount === 1 ? '' : 'es'}</div>
@@ -271,26 +282,53 @@ export const LiveMapCanvas: React.FC<LiveMapCanvasProps> = ({
           <div style="margin-top:6px;border-top:1px solid #1e293b;padding-top:4px;">${busListHtml}</div>
         </div>
       `;
+    };
 
-      L.polygon(cell.boundary, hexStyle(cell.busCount))
-        .bindTooltip(
-          `<span style="font-family:JetBrains Mono,monospace;font-size:11px;">H3 ${cell.h3Index.slice(0, 9)} · <strong>${cell.busCount}</strong> bus${cell.busCount === 1 ? '' : 'es'}</span>`,
-          { sticky: true },
-        )
-        .bindPopup(popupHtml)
+    const buildBadgeIcon = (count: number) =>
+      L.divIcon({
+        className: '',
+        html: `<div style="transform:translate(-50%,-50%);width:18px;height:18px;border-radius:9999px;background:rgba(8,13,23,0.9);border:1px solid rgba(255,255,255,0.5);color:#f8fafc;font-family:JetBrains Mono,monospace;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;">${count}</div>`,
+      });
+
+    const nextIds = new Set(heatmapCells.map((c) => c.h3Index));
+    for (const [hexId, entry] of heatEntriesRef.current.entries()) {
+      if (!nextIds.has(hexId)) {
+        heatLayer.removeLayer(entry.polygon);
+        heatLayer.removeLayer(entry.badge);
+        heatEntriesRef.current.delete(hexId);
+      }
+    }
+
+    for (const cell of heatmapCells) {
+      const existing = heatEntriesRef.current.get(cell.h3Index);
+      const tooltipHtml = `<span style="font-family:JetBrains Mono,monospace;font-size:11px;">H3 ${cell.h3Index.slice(0, 9)} · <strong>${cell.busCount}</strong> bus${cell.busCount === 1 ? '' : 'es'}</span>`;
+
+      if (existing) {
+        if (existing.count !== cell.busCount) {
+          existing.polygon.setStyle(hexStyle(cell.busCount));
+          existing.polygon.setTooltipContent(tooltipHtml);
+          existing.badge.setIcon(buildBadgeIcon(cell.busCount));
+          existing.count = cell.busCount;
+        }
+        continue;
+      }
+
+      const polygon = L.polygon(cell.boundary, hexStyle(cell.busCount))
+        .bindTooltip(tooltipHtml, { sticky: true })
+        .bindPopup(() => buildPopupHtml(cell))
         .addTo(heatLayer);
 
-      // Centered numeric cell density badge
-      L.marker(cell.center, {
+      const badge = L.marker(cell.center, {
         pane: 'heatmapPane',
-        interactive: false,
-        icon: L.divIcon({
-          className: '',
-          html: `<div style="transform:translate(-50%,-50%);width:18px;height:18px;border-radius:9999px;background:rgba(8,13,23,0.86);border:1px solid rgba(255,255,255,0.45);color:#f8fafc;font-family:JetBrains Mono,monospace;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;">${cell.busCount}</div>`,
-        }),
-      }).addTo(heatLayer);
+        interactive: true,
+        icon: buildBadgeIcon(cell.busCount),
+      })
+        .on('click', () => polygon.openPopup())
+        .addTo(heatLayer);
+
+      heatEntriesRef.current.set(cell.h3Index, { polygon, badge, count: cell.busCount });
     }
-  }, [heatmapCells, showHeatmap, buses]);
+  }, [heatmapCells, showHeatmap]);
 
   // Update Bus Markers in-place
   useEffect(() => {
@@ -358,10 +396,12 @@ export const LiveMapCanvas: React.FC<LiveMapCanvasProps> = ({
   }, [fitFleetTrigger, buses, routeFilterId]);
 
   return (
-    <div
-      ref={containerRef}
-      className={`w-full h-full ${darkTiles ? 'tp-map-dark' : ''}`}
-      aria-label="Ahmedabad simulated transit live map"
-    />
+    <div className={`w-full h-full ${darkTiles ? 'tp-map-dark' : ''}`}>
+      <div
+        ref={containerRef}
+        className="w-full h-full"
+        aria-label="Ahmedabad simulated transit live map"
+      />
+    </div>
   );
 };

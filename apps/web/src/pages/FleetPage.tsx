@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, ArrowUpDown, Edit2, Plus, RefreshCw, X } from 'lucide-react';
-import { apiFetch } from '../api/client';
+import { apiFetch, fetchAllBuses } from '../api/client';
 import { useTransit } from '../context/TransitContext';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PageHeader } from '../components/PageHeader';
@@ -41,8 +41,8 @@ export const FleetPage: React.FC = () => {
   const loadFleet = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiFetch<{ data: BusItem[] }>('/api/v1/buses?limit=100');
-      setBuses(res.data);
+      const data = await fetchAllBuses<BusItem>();
+      setBuses(data);
     } finally {
       setLoading(false);
     }
@@ -207,7 +207,7 @@ export const FleetPage: React.FC = () => {
               <button
                 type="button"
                 onClick={openCreate}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 px-3 py-1.5 text-xs font-medium text-white"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 px-3 py-1.5 text-xs font-medium text-white"
               >
                 <Plus className="w-3.5 h-3.5" /> Add Bus
               </button>
@@ -248,6 +248,7 @@ export const FleetPage: React.FC = () => {
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <input
           type="text"
+          aria-label="Search buses"
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
@@ -257,6 +258,7 @@ export const FleetPage: React.FC = () => {
           className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-slate-100 w-56 focus:outline-none focus:border-sky-500"
         />
         <select
+          aria-label="Filter fleet by route"
           value={routeFilter}
           onChange={(e) => {
             setRouteFilter(e.target.value);
@@ -272,6 +274,7 @@ export const FleetPage: React.FC = () => {
           ))}
         </select>
         <select
+          aria-label="Filter fleet by connectivity"
           value={connFilter}
           onChange={(e) => {
             setConnFilter(e.target.value as 'ALL' | 'ONLINE' | 'OFFLINE');
@@ -327,13 +330,13 @@ export const FleetPage: React.FC = () => {
             <tbody className="divide-y divide-slate-800/80">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
                     Loading fleet...
                   </td>
                 </tr>
               ) : paginated.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
                     No buses match current filter criteria.
                   </td>
                 </tr>
@@ -381,7 +384,7 @@ export const FleetPage: React.FC = () => {
                     <td className="px-4 py-2.5 font-mono">
                       <span
                         className={
-                          b.connectivityStatus === 'ONLINE' ? 'text-emerald-400' : 'text-slate-500'
+                          b.connectivityStatus === 'ONLINE' ? 'text-emerald-400' : 'text-slate-400'
                         }
                       >
                         ● {b.connectivityStatus}
@@ -521,8 +524,12 @@ export const FleetPage: React.FC = () => {
             </h3>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-slate-400 mb-1">Fleet Number</label>
+                <label htmlFor="bus-fleet-number" className="block text-slate-400 mb-1">
+                  Fleet Number
+                </label>
                 <input
+                  id="bus-fleet-number"
+                  name="fleetNumber"
                   required
                   minLength={3}
                   value={form.fleetNumber}
@@ -531,8 +538,12 @@ export const FleetPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-slate-400 mb-1">Registration Plate</label>
+                <label htmlFor="bus-plate" className="block text-slate-400 mb-1">
+                  Registration Plate
+                </label>
                 <input
+                  id="bus-plate"
+                  name="registrationPlate"
                   required
                   minLength={4}
                   value={form.registrationPlate}
@@ -543,8 +554,12 @@ export const FleetPage: React.FC = () => {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-slate-400 mb-1">Model</label>
+                <label htmlFor="bus-model" className="block text-slate-400 mb-1">
+                  Model
+                </label>
                 <input
+                  id="bus-model"
+                  name="model"
                   required
                   minLength={2}
                   value={form.model}
@@ -553,8 +568,12 @@ export const FleetPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-slate-400 mb-1">Capacity</label>
+                <label htmlFor="bus-capacity" className="block text-slate-400 mb-1">
+                  Capacity
+                </label>
                 <input
+                  id="bus-capacity"
+                  name="capacity"
                   type="number"
                   min={10}
                   max={150}
@@ -566,8 +585,12 @@ export const FleetPage: React.FC = () => {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-slate-400 mb-1">Assigned Route</label>
+                <label htmlFor="bus-route" className="block text-slate-400 mb-1">
+                  Assigned Route
+                </label>
                 <select
+                  id="bus-route"
+                  name="assignedRouteId"
                   value={form.assignedRouteId}
                   onChange={(e) => setForm({ ...form, assignedRouteId: e.target.value })}
                   className="w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
@@ -581,8 +604,12 @@ export const FleetPage: React.FC = () => {
                 </select>
               </div>
               <div>
-                <label className="block text-slate-400 mb-1">Operational Status</label>
+                <label htmlFor="bus-status" className="block text-slate-400 mb-1">
+                  Operational Status
+                </label>
                 <select
+                  id="bus-status"
+                  name="operationalStatus"
                   value={form.operationalStatus}
                   onChange={(e) => setForm({ ...form, operationalStatus: e.target.value })}
                   className="w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
@@ -602,7 +629,7 @@ export const FleetPage: React.FC = () => {
               >
                 Cancel
               </button>
-              <button type="submit" className="px-3 py-1.5 rounded bg-sky-600 text-white font-medium">
+              <button type="submit" className="px-3 py-1.5 rounded bg-sky-700 hover:bg-sky-800 text-white font-medium">
                 Save Bus
               </button>
             </div>

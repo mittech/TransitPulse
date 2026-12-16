@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, CheckCheck, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import { useTransit } from '../context/TransitContext';
@@ -35,10 +35,13 @@ export const AlertsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [resolveTarget, setResolveTarget] = useState<AlertItem | null>(null);
   const [resolveNote, setResolveNote] = useState('Resolved from Operations Console');
+  const [reloadTick, setReloadTick] = useState(0);
+  const fetchSeqRef = useRef(0);
 
   const canMutate = user?.role === 'ADMIN' || user?.role === 'OPERATOR';
 
   const loadAlerts = useCallback(async () => {
+    const reqSeq = ++fetchSeqRef.current;
     setLoading(true);
     try {
       const params = new URLSearchParams({ page: String(page), limit: '25' });
@@ -55,14 +58,17 @@ export const AlertsPage: React.FC = () => {
         meta: { summary?: AlertsMetaSummary };
       }>(`/api/v1/alerts?${params.toString()}`);
 
+      if (reqSeq !== fetchSeqRef.current) return;
       setItems(res.data);
       setTotal(res.pagination.total);
       setTotalPages(res.pagination.totalPages);
       if (res.meta.summary) setSummary(res.meta.summary);
     } finally {
-      setLoading(false);
+      if (reqSeq === fetchSeqRef.current) {
+        setLoading(false);
+      }
     }
-  }, [page, busFilter, statusFilter, severityFilter, typeFilter, fromDate, toDate]);
+  }, [page, busFilter, statusFilter, severityFilter, typeFilter, fromDate, toDate, reloadTick]);
 
   useEffect(() => {
     void loadAlerts();
@@ -70,7 +76,7 @@ export const AlertsPage: React.FC = () => {
 
   const handleAck = async (id: string) => {
     await acknowledgeAlert(id);
-    await loadAlerts();
+    setReloadTick((t) => t + 1);
   };
 
   const handleConfirmResolve = async (e: React.FormEvent) => {
@@ -78,7 +84,7 @@ export const AlertsPage: React.FC = () => {
     if (!resolveTarget) return;
     await resolveAlert(resolveTarget.id, resolveNote.trim() || undefined);
     setResolveTarget(null);
-    await loadAlerts();
+    setReloadTick((t) => t + 1);
   };
 
   return (
@@ -135,6 +141,7 @@ export const AlertsPage: React.FC = () => {
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <select
+          aria-label="Filter alerts by bus"
           value={busFilter}
           onChange={(e) => {
             setBusFilter(e.target.value);
@@ -150,6 +157,7 @@ export const AlertsPage: React.FC = () => {
           ))}
         </select>
         <select
+          aria-label="Filter alerts by type"
           value={typeFilter}
           onChange={(e) => {
             setTypeFilter(e.target.value);
@@ -162,6 +170,7 @@ export const AlertsPage: React.FC = () => {
           <option value="ROUTE_DEVIATION">ROUTE_DEVIATION</option>
         </select>
         <select
+          aria-label="Filter alerts by severity"
           value={severityFilter}
           onChange={(e) => {
             setSeverityFilter(e.target.value);
@@ -174,6 +183,7 @@ export const AlertsPage: React.FC = () => {
           <option value="WARNING">WARNING</option>
         </select>
         <select
+          aria-label="Filter alerts by status"
           value={statusFilter}
           onChange={(e) => {
             setStatusFilter(e.target.value);
@@ -227,13 +237,13 @@ export const AlertsPage: React.FC = () => {
             <tbody className="divide-y divide-slate-800/80">
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
                     Loading alerts...
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
                     No alerts match current filter.
                   </td>
                 </tr>
@@ -242,7 +252,7 @@ export const AlertsPage: React.FC = () => {
                   <tr key={a.id} className="hover:bg-slate-800/30">
                     <td className="px-4 py-2.5 font-mono text-[11px] text-slate-400 tabular-nums whitespace-nowrap">
                       <div>{new Date(a.firstSeenAt || a.createdAt).toLocaleTimeString('en-IN')}</div>
-                      <div className="text-slate-500">
+                      <div className="text-slate-400">
                         → {new Date(a.lastSeenAt || a.createdAt).toLocaleTimeString('en-IN')}
                       </div>
                     </td>
@@ -364,7 +374,7 @@ export const AlertsPage: React.FC = () => {
               >
                 Cancel
               </button>
-              <button type="submit" className="px-3 py-1.5 rounded bg-emerald-600 text-white font-medium">
+              <button type="submit" className="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-medium">
                 Confirm Resolution
               </button>
             </div>
