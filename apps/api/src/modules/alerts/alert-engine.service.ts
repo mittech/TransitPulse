@@ -112,6 +112,12 @@ export class AlertEngineService {
       const candidate = await rule.evaluate(ctx);
 
       if (!candidate) {
+        const activeKey = this.keys.alertActive(ctx.busId, rule.type);
+        const hasActiveMarker = await this.redis.exists(activeKey);
+        if (!hasActiveMarker) {
+          continue;
+        }
+
         // Compliant reading -> check hysteresis auto-recovery (2 consecutive compliant pings)
         const activeIncident = await this.prisma.alert.findFirst({
           where: {
@@ -123,33 +129,36 @@ export class AlertEngineService {
           select: { id: true, occurrenceCount: true, firstSeenAt: true },
         });
 
-        if (activeIncident) {
-          const recKey = this.recoveryKey(ctx.busId, rule.type);
-          const streak = await this.redis.incr(recKey);
-          await this.redis.expire(recKey, 120);
+        if (!activeIncident) {
+          await this.redis.del(activeKey, this.recoveryKey(ctx.busId, rule.type));
+          continue;
+        }
 
-          if (streak >= 2) {
-            await this.redis.del(recKey);
-            const resolved = await this.prisma.alert.update({
-              where: { id: activeIncident.id },
-              data: {
-                status: 'RESOLVED',
-                autoResolved: true,
-                resolvedAt: new Date(),
-                lastSeenAt: observedAt,
-                resolutionNote: 'Auto-recovered: vehicle returned within threshold',
-              },
-            });
-            this.realtime.emitAll(SOCKET_EVENTS.ALERT_UPDATED, {
-              id: resolved.id,
-              status: resolved.status,
-              autoResolved: resolved.autoResolved,
-              occurrenceCount: resolved.occurrenceCount,
-              lastSeenAt: resolved.lastSeenAt.toISOString(),
-              acknowledgedAt: resolved.acknowledgedAt?.toISOString() ?? null,
-              resolvedAt: resolved.resolvedAt?.toISOString() ?? null,
-            });
-          }
+        const recKey = this.recoveryKey(ctx.busId, rule.type);
+        const streak = await this.redis.incr(recKey);
+        await this.redis.expire(recKey, 120);
+
+        if (streak >= 2) {
+          await this.redis.del(recKey, activeKey);
+          const resolved = await this.prisma.alert.update({
+            where: { id: activeIncident.id },
+            data: {
+              status: 'RESOLVED',
+              autoResolved: true,
+              resolvedAt: new Date(),
+              lastSeenAt: observedAt,
+              resolutionNote: 'Auto-recovered: vehicle returned within threshold',
+            },
+          });
+          this.realtime.emitAll(SOCKET_EVENTS.ALERT_UPDATED, {
+            id: resolved.id,
+            status: resolved.status,
+            autoResolved: resolved.autoResolved,
+            occurrenceCount: resolved.occurrenceCount,
+            lastSeenAt: resolved.lastSeenAt.toISOString(),
+            acknowledgedAt: resolved.acknowledgedAt?.toISOString() ?? null,
+            resolvedAt: resolved.resolvedAt?.toISOString() ?? null,
+          });
         }
         continue;
       }
@@ -168,6 +177,7 @@ export class AlertEngineService {
       });
 
       if (existingActive) {
+        await this.redis.set(this.keys.alertActive(ctx.busId, candidate.type), '1');
         const nextSeverity: AlertSeverity =
           existingActive.severity === 'CRITICAL' || candidate.severity === 'CRITICAL'
             ? 'CRITICAL'
@@ -254,6 +264,8 @@ export class AlertEngineService {
         )
         RETURNING id, created_at, first_seen_at, last_seen_at
       `);
+
+      await this.redis.set(this.keys.alertActive(ctx.busId, candidate.type), '1');
 
       if (ctx.tripId) {
         await this.prisma.trip.update({

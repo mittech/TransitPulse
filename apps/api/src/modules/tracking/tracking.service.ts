@@ -153,7 +153,8 @@ export class TrackingService {
       };
     }
 
-    const h3Index = this.heatmapService.computeHexIndex(payload.latitude, payload.longitude);
+    try {
+      const h3Index = this.heatmapService.computeHexIndex(payload.latitude, payload.longitude);
 
     // Find active IN_PROGRESS trip for this bus
     const activeTrip = await this.prisma.trip.findFirst({
@@ -331,6 +332,30 @@ export class TrackingService {
 
     const [transitionedOnline, hexChanged, prevHex, prevHexCount, newHex, newHexCount] = luaResult;
 
+    if (transitionedOnline === -1) {
+      // Concurrent race caught atomically in Lua: mark archived row out-of-order and do not regress live state
+      await this.prisma.$executeRaw(Prisma.sql`
+        UPDATE telemetry_points
+        SET
+          is_out_of_order = true,
+          raw_meta = COALESCE(raw_meta, '{}'::jsonb) || '{"distanceExcluded":true,"excludeReason":"out_of_order_race"}'::jsonb
+        WHERE id = ${inserted[0].id}
+      `);
+      if (tripId) {
+        await this.prisma.trip.update({
+          where: { id: tripId },
+          data: { pointCount: { increment: 1 } },
+        });
+      }
+      return {
+        status: 'out_of_order_archived',
+        reason: 'older_than_live_timestamp',
+        busId: device.busId,
+        fleetNumber: device.fleetNumber,
+        h3Index,
+      };
+    }
+
     // 6. Update authoritative bus snapshot, device heartbeat, and trip metrics in PostgreSQL
     const dbUpdates: Promise<unknown>[] = [
       this.prisma.bus.update({
@@ -443,15 +468,19 @@ export class TrackingService {
     }
     this.realtime.emitBus(device.busId, SOCKET_EVENTS.BUS_TELEMETRY, livePayload);
 
-    return {
-      status: 'processed',
-      busId: device.busId,
-      fleetNumber: device.fleetNumber,
-      h3Index,
-      connectivity: 'ONLINE',
-      alertsTriggered: alerts.length,
-      ...(distEval.distanceExcluded ? { distanceExcluded: true } : {}),
-    };
+      return {
+        status: 'processed',
+        busId: device.busId,
+        fleetNumber: device.fleetNumber,
+        h3Index,
+        connectivity: 'ONLINE',
+        alertsTriggered: alerts.length,
+        ...(distEval.distanceExcluded ? { distanceExcluded: true } : {}),
+      };
+    } catch (err) {
+      await this.redis.del(dedupKey).catch(() => {});
+      throw err;
+    }
   }
 
   async getLiveSnapshot(filters?: { routeId?: string; status?: 'ONLINE' | 'OFFLINE' }): Promise<LiveBusState[]> {

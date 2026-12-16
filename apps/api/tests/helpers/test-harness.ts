@@ -66,6 +66,7 @@ export async function setupTestEnv(realtimeOverride?: RealtimePublisher): Promis
     devices: keysJson.devices,
     async cleanup() {
       ctx.offlineSweeper.stop();
+      ctx.telemetryRetentionJob.stop();
       await redis.flushdb();
       await redis.quit();
       await prisma.$disconnect();
@@ -77,14 +78,19 @@ export async function loginAs(
   app: import('express').Express,
   email: string,
   password: string,
-): Promise<{ accessToken: string; refreshToken: string }> {
+): Promise<{ accessToken: string; refreshToken: string; cookies: string[] }> {
   const { default: request } = await import('supertest');
   const res = await request(app)
     .post('/api/v1/auth/login')
     .send({ email, password })
     .expect(200);
+  const rawSetCookie = res.headers['set-cookie'];
+  const cookies = Array.isArray(rawSetCookie) ? rawSetCookie : rawSetCookie ? [rawSetCookie] : [];
+  const refreshCookie = cookies.find((c) => c.startsWith('tp_refresh_token='));
+  const refreshToken = refreshCookie?.split(';')[0]?.split('=').slice(1).join('=') ?? '';
   return {
     accessToken: res.body.data.accessToken as string,
-    refreshToken: res.body.data.refreshToken as string,
+    refreshToken,
+    cookies,
   };
 }

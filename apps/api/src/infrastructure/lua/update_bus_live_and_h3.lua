@@ -30,8 +30,20 @@ local busHexKey = KEYS[4]
 local h3CountsKey = KEYS[5]
 
 local busId = ARGV[1]
+local newSeq = tonumber(ARGV[12])
 local newHex = ARGV[13]
+local newRecordedAt = ARGV[14]
 local ttlSeconds = tonumber(ARGV[16])
+
+local stored = redis.call('HMGET', liveKey, 'lastRecordedAt', 'seq')
+local storedRecordedAt = stored[1]
+local storedSeq = tonumber(stored[2])
+
+if storedRecordedAt and storedRecordedAt ~= "" then
+  if newRecordedAt < storedRecordedAt or (newRecordedAt == storedRecordedAt and newSeq <= (storedSeq or -1)) then
+    return { -1, 0, "", -1, "", -1 }
+  end
+end
 
 local wasOnline = redis.call('SISMEMBER', onlineSetKey, busId)
 local prevHex = redis.call('GET', busHexKey)

@@ -16,18 +16,20 @@ async function bootstrap() {
 
   const server = http.createServer();
   const realtime = createRealtimeHub(server);
-  const { app, offlineSweeper } = createApp({ prisma, redis, realtime });
+  const { app, offlineSweeper, telemetryRetentionJob } = createApp({ prisma, redis, realtime });
 
   server.on('request', app);
 
   server.listen(env.PORT, () => {
     logger.info({ port: env.PORT, env: env.NODE_ENV }, 'TransitPulse API listening');
     offlineSweeper.start(env.OFFLINE_SWEEP_INTERVAL_MS, env.HEATMAP_RECONCILE_INTERVAL_MS);
+    telemetryRetentionJob.start(env.TELEMETRY_RETENTION_DAYS, env.TELEMETRY_RETENTION_INTERVAL_MS);
   });
 
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'Shutting down TransitPulse API...');
     offlineSweeper.stop();
+    telemetryRetentionJob.stop();
     await realtime.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await redis.quit();

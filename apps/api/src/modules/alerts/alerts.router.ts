@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import type { PrismaClient, Prisma } from '@prisma/client';
+import type { Redis } from 'ioredis';
 import {
   AlertSeveritySchema,
   AlertStatusSchema,
@@ -12,6 +13,7 @@ import { validate } from '../../common/middleware/validate.js';
 import { NotFoundError } from '../../common/errors.js';
 import type { AuditService } from '../audit/audit.service.js';
 import type { RealtimePublisher } from '../../infrastructure/realtime.js';
+import type { RedisKeys } from '../../infrastructure/redis.js';
 
 const AlertsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -35,6 +37,8 @@ const IdParamSchema = z.object({ id: z.string().uuid() });
 
 export function createAlertsRouter(
   prisma: PrismaClient,
+  redis: Redis,
+  keys: RedisKeys,
   auditService: AuditService,
   realtime: RealtimePublisher,
 ): Router {
@@ -179,6 +183,8 @@ export function createAlertsRouter(
             route: { select: { id: true, code: true, name: true } },
           },
         });
+
+        await redis.del(keys.alertActive(existing.busId, existing.type));
 
         realtime.emitAll(SOCKET_EVENTS.ALERT_UPDATED, {
           id: updated.id,

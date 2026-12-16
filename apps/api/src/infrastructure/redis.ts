@@ -7,6 +7,7 @@ import { getEnv } from '../config/env.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export interface LuaScriptRunner {
+  /** Returns [-1, ...] if stale/out-of-order; otherwise [transitionedOnline, hexChanged, prevHex, prevCount, newHex, newCount]. */
   updateBusLiveAndH3(keys: string[], args: (string | number)[]): Promise<[number, number, string, number, string, number]>;
   markBusOffline(keys: string[], args: (string | number)[]): Promise<[number, string, number]>;
 }
@@ -19,6 +20,7 @@ export interface RedisKeys {
   h3Counts: () => string;
   ingestDedup: (deviceId: string, seq: number | string) => string;
   alertCooldown: (busId: string, type: string) => string;
+  alertActive: (busId: string, type: string) => string;
   deviceAuth: (deviceUid: string) => string;
   revokedFamily: (familyId: string) => string;
   userStatus: (userId: string) => string;
@@ -33,6 +35,7 @@ export function createRedisKeys(prefix = 'tp:'): RedisKeys {
     h3Counts: () => `${prefix}h3:res8:counts`,
     ingestDedup: (deviceId, seq) => `${prefix}ingest:dedup:${deviceId}:${seq}`,
     alertCooldown: (busId, type) => `${prefix}alert:cooldown:${busId}:${type}`,
+    alertActive: (busId, type) => `${prefix}alert:active:${busId}:${type}`,
     deviceAuth: (deviceUid) => `${prefix}device:auth:${deviceUid}`,
     revokedFamily: (familyId) => `${prefix}auth:revoked_family:${familyId}`,
     userStatus: (userId) => `${prefix}user:status:${userId}`,

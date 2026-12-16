@@ -11,6 +11,7 @@ const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
+  TRUST_PROXY: z.string().default('false'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   DATABASE_URL: z.string().min(1),
   TEST_DATABASE_URL: z.string().optional(),
@@ -27,6 +28,8 @@ const EnvSchema = z.object({
   ALERT_COOLDOWN_SECONDS: z.coerce.number().int().min(5).max(3600).default(60),
   DEFAULT_MAX_SPEED_KMH: z.coerce.number().positive().default(60),
   DEFAULT_DEVIATION_THRESHOLD_METERS: z.coerce.number().positive().default(150),
+  TELEMETRY_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
+  TELEMETRY_RETENTION_INTERVAL_MS: z.coerce.number().int().min(1000).max(86400000).default(3600000),
 });
 
 export type AppEnv = z.infer<typeof EnvSchema>;

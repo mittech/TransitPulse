@@ -127,4 +127,115 @@ describe('Spatial Alerts (Incident Grouping, Auto-Recovery & PostGIS Deviation)'
       expect(a.autoResolved).toBe(true);
     }
   });
+
+  it('skips prisma.alert.findFirst on compliant pings when no active Redis marker exists', async () => {
+    const dev = env.devices[1];
+    const stopOnRoute = await env.prisma.stop.findFirstOrThrow({
+      where: { route: { code: dev.routeCode } },
+      orderBy: { sequenceOrder: 'asc' },
+    });
+
+    const origFindFirst = env.prisma.alert.findFirst.bind(env.prisma.alert);
+    let findFirstCalls = 0;
+    Object.defineProperty(env.prisma.alert, 'findFirst', {
+      value: (...args: unknown[]) => {
+        findFirstCalls++;
+        return (origFindFirst as (...a: unknown[]) => unknown)(...args);
+      },
+      configurable: true,
+    });
+
+    try {
+      const baseTime = Date.now() - 30_000;
+
+      // 1. Compliant ping with no active incident -> 0 DB alert lookups
+      await request(env.ctx.app)
+        .post('/api/v1/telemetry/ingest')
+        .set('X-Device-Id', dev.deviceUid)
+        .set('X-Device-Key', dev.apiKey)
+        .send({
+          recordedAt: new Date(baseTime).toISOString(),
+          seq: 1,
+          latitude: stopOnRoute.latitude,
+          longitude: stopOnRoute.longitude,
+          speedKmh: 35,
+          heading: 90,
+        })
+        .expect(200);
+
+      expect(findFirstCalls).toBe(0);
+
+      // 2. Trigger overspeed incident -> sets alertActive marker for OVERSPEED
+      await request(env.ctx.app)
+        .post('/api/v1/telemetry/ingest')
+        .set('X-Device-Id', dev.deviceUid)
+        .set('X-Device-Key', dev.apiKey)
+        .send({
+          recordedAt: new Date(baseTime + 5000).toISOString(),
+          seq: 2,
+          latitude: stopOnRoute.latitude,
+          longitude: stopOnRoute.longitude,
+          speedKmh: 88,
+          heading: 90,
+        })
+        .expect(200);
+
+      expect(await env.redis.exists(env.ctx.keys.alertActive(dev.busId, 'OVERSPEED'))).toBe(1);
+      expect(await env.redis.exists(env.ctx.keys.alertActive(dev.busId, 'ROUTE_DEVIATION'))).toBe(0);
+
+      // 3. First compliant ping -> checks active OVERSPEED once (stays OPEN), skips ROUTE_DEVIATION
+      findFirstCalls = 0;
+      await request(env.ctx.app)
+        .post('/api/v1/telemetry/ingest')
+        .set('X-Device-Id', dev.deviceUid)
+        .set('X-Device-Key', dev.apiKey)
+        .send({
+          recordedAt: new Date(baseTime + 10000).toISOString(),
+          seq: 3,
+          latitude: stopOnRoute.latitude,
+          longitude: stopOnRoute.longitude,
+          speedKmh: 35,
+          heading: 90,
+        })
+        .expect(200);
+      expect(findFirstCalls).toBe(1);
+
+      // 4. Second compliant ping -> hysteresis auto-resolves and clears marker
+      findFirstCalls = 0;
+      await request(env.ctx.app)
+        .post('/api/v1/telemetry/ingest')
+        .set('X-Device-Id', dev.deviceUid)
+        .set('X-Device-Key', dev.apiKey)
+        .send({
+          recordedAt: new Date(baseTime + 15000).toISOString(),
+          seq: 4,
+          latitude: stopOnRoute.latitude,
+          longitude: stopOnRoute.longitude,
+          speedKmh: 35,
+          heading: 90,
+        })
+        .expect(200);
+      expect(findFirstCalls).toBe(1);
+      expect(await env.redis.exists(env.ctx.keys.alertActive(dev.busId, 'OVERSPEED'))).toBe(0);
+
+      // 5. Subsequent compliant ping -> back to 0 DB lookups
+      findFirstCalls = 0;
+      await request(env.ctx.app)
+        .post('/api/v1/telemetry/ingest')
+        .set('X-Device-Id', dev.deviceUid)
+        .set('X-Device-Key', dev.apiKey)
+        .send({
+          recordedAt: new Date(baseTime + 20000).toISOString(),
+          seq: 5,
+          latitude: stopOnRoute.latitude,
+          longitude: stopOnRoute.longitude,
+          speedKmh: 35,
+          heading: 90,
+        })
+        .expect(200);
+      expect(findFirstCalls).toBe(0);
+    } finally {
+      delete (env.prisma.alert as unknown as Record<string, unknown>).findFirst;
+    }
+  });
 });

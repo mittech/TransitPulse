@@ -2,11 +2,19 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { PrismaClient, Prisma } from '@prisma/client';
 import type { Redis } from 'ioredis';
-import { BusOperationalStatusSchema, ConnectivityStatusSchema } from '@transitpulse/shared';
+import {
+  BusOperationalStatusSchema,
+  ConnectivityStatusSchema,
+  SOCKET_EVENTS,
+  type HeatmapCell,
+  type HeatmapDeltaEvent,
+} from '@transitpulse/shared';
 import { requireRole } from '../../common/middleware/auth.js';
 import { validate } from '../../common/middleware/validate.js';
 import { NotFoundError } from '../../common/errors.js';
-import type { RedisKeys } from '../../infrastructure/redis.js';
+import type { LuaScriptRunner, RedisKeys } from '../../infrastructure/redis.js';
+import type { RealtimePublisher } from '../../infrastructure/realtime.js';
+import { HeatmapService, H3_PRIMARY_RESOLUTION } from '../heatmap/heatmap.service.js';
 import type { AuditService } from '../audit/audit.service.js';
 
 const FleetQuerySchema = z.object({
@@ -37,6 +45,9 @@ export function createFleetRouter(
   redis: Redis,
   keys: RedisKeys,
   auditService: AuditService,
+  lua?: LuaScriptRunner,
+  heatmapService?: HeatmapService,
+  realtime?: RealtimePublisher,
 ): Router {
   const router = Router();
 
@@ -216,6 +227,45 @@ export function createFleetRouter(
 
         if (existing.device?.deviceUid) {
           await redis.del(keys.deviceAuth(existing.device.deviceUid));
+        }
+
+        if (lua) {
+          await redis.del(keys.busTtl(retired.id));
+          const [marked, prevHex, remainingCount] = await lua.markBusOffline(
+            [
+              keys.busLive(retired.id),
+              keys.busTtl(retired.id),
+              keys.busesOnline(),
+              keys.busH3(retired.id),
+              keys.h3Counts(),
+            ],
+            [retired.id],
+          );
+
+          if (marked === 1 && realtime) {
+            const nowIso = new Date().toISOString();
+            realtime.emitAll(SOCKET_EVENTS.BUS_OFFLINE, {
+              busId: retired.id,
+              fleetNumber: retired.fleetNumber,
+              routeId: retired.assignedRouteId,
+              lastSeenAt: nowIso,
+            });
+            if (prevHex) {
+              const updatedCells: HeatmapCell[] =
+                remainingCount > 0 && heatmapService
+                  ? [heatmapService.buildCell(prevHex, remainingCount)]
+                  : [];
+              const removedCells = remainingCount > 0 ? [] : [prevHex];
+              const totalOnlineBuses = await redis.scard(keys.busesOnline());
+              const delta: HeatmapDeltaEvent = {
+                resolution: H3_PRIMARY_RESOLUTION,
+                updatedCells,
+                removedCells,
+                totalOnlineBuses,
+              };
+              realtime.emitAll(SOCKET_EVENTS.HEATMAP_UPDATE, delta);
+            }
+          }
         }
 
         await auditService.recordFromRequest(req, 'BUS_RETIRED', 'bus', retired.id, {

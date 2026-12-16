@@ -1,6 +1,8 @@
 import request from 'supertest';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { setupTestEnv, type TestEnv } from './helpers/test-harness.js';
+import { createApp } from '../src/app.js';
+import { createNoopRealtimePublisher } from '../src/infrastructure/realtime.js';
 
 describe('GPS Ingestion, Deduplication & Out-of-Order Handling', () => {
   let env: TestEnv;
@@ -121,10 +123,50 @@ describe('GPS Ingestion, Deduplication & Out-of-Order Handling', () => {
 
     expect(resOoo.body.data.status).toBe('out_of_order_archived');
 
-    // Verify Redis live state STILL holds tNew coordinates (did not regress!)
+    // Verify Redis live state STILL holds tNew coordinates (did not regress!) and H3 count stayed 1
     const liveHash = await env.redis.hgetall(env.ctx.keys.busLive(dev.busId));
     expect(Number(liveHash.latitude)).toBeCloseTo(23.0278, 4);
     expect(liveHash.lastRecordedAt).toBe(tNew);
+    const h3Snap = await env.ctx.heatmapService.getLiveHeatmap();
+    expect(h3Snap.cells.reduce((acc, c) => acc + c.busCount, 0)).toBe(1);
+
+    // 4. Direct Lua stale-guard check (simulating concurrent race bypassing TS pre-check)
+    const { createLuaScriptRunner } = await import('../src/infrastructure/redis.js');
+    const lua = createLuaScriptRunner(env.redis);
+    const staleRes = await lua.updateBusLiveAndH3(
+      [
+        env.ctx.keys.busLive(dev.busId),
+        env.ctx.keys.busTtl(dev.busId),
+        env.ctx.keys.busesOnline(),
+        env.ctx.keys.busH3(dev.busId),
+        env.ctx.keys.h3Counts(),
+      ],
+      [
+        dev.busId,
+        dev.fleetNumber,
+        'SIM',
+        '',
+        '',
+        '',
+        '',
+        '22.9500',
+        '72.4500',
+        '15',
+        '45',
+        '98',
+        '8842ceb533fffff',
+        tOld,
+        new Date().toISOString(),
+        '20',
+        'true',
+      ],
+    );
+    expect(staleRes[0]).toBe(-1);
+    const afterLuaLive = await env.redis.hgetall(env.ctx.keys.busLive(dev.busId));
+    expect(Number(afterLuaLive.latitude)).toBeCloseTo(23.0278, 4);
+    expect(afterLuaLive.lastRecordedAt).toBe(tNew);
+    const h3AfterLua = await env.ctx.heatmapService.getLiveHeatmap();
+    expect(h3AfterLua.cells.reduce((acc, c) => acc + c.busCount, 0)).toBe(1);
 
     // Verify PostgreSQL holds both rows (one in-order, one out-of-order)
     const rows = await env.prisma.telemetryPoint.findMany({
@@ -203,5 +245,147 @@ describe('GPS Ingestion, Deduplication & Out-of-Order Handling', () => {
     });
     expect(pts).toHaveLength(3);
     expect((pts[2].rawMeta as Record<string, unknown>)?.distanceExcluded).toBe(true);
+  });
+
+  it('releases dedup key on transient DB error so retry with same seq succeeds', async () => {
+    const dev = env.devices[2];
+    const payload = {
+      recordedAt: new Date().toISOString(),
+      seq: 777,
+      latitude: 23.025,
+      longitude: 72.575,
+      speedKmh: 33,
+      heading: 90,
+    };
+
+    const origQueryRaw = env.prisma.$queryRaw.bind(env.prisma);
+    let failOnce = true;
+    Object.defineProperty(env.prisma, '$queryRaw', {
+      value: (...args: unknown[]) => {
+        if (failOnce) {
+          failOnce = false;
+          return Promise.reject(new Error('Simulated transient DB error'));
+        }
+        return (origQueryRaw as (...a: unknown[]) => unknown)(...args);
+      },
+      configurable: true,
+    });
+
+    try {
+      await request(env.ctx.app)
+        .post('/api/v1/telemetry/ingest')
+        .set('X-Device-Id', dev.deviceUid)
+        .set('X-Device-Key', dev.apiKey)
+        .send(payload)
+        .expect(500);
+
+      const retryRes = await request(env.ctx.app)
+        .post('/api/v1/telemetry/ingest')
+        .set('X-Device-Id', dev.deviceUid)
+        .set('X-Device-Key', dev.apiKey)
+        .send(payload)
+        .expect(200);
+
+      expect(retryRes.body.data.status).toBe('processed');
+    } finally {
+      delete (env.prisma as unknown as Record<string, unknown>).$queryRaw;
+    }
+  });
+
+  it('does not let spoofed X-Device-Id requests exhaust authenticated device rate limit', async () => {
+    const dev = env.devices[3];
+    const rlCtx = createApp({
+      prisma: env.prisma,
+      redis: env.redis,
+      realtime: createNoopRealtimePublisher(),
+      redisPrefix: 'tp_test_rl:',
+      disableRateLimit: false,
+    });
+
+    try {
+      const payload = {
+        recordedAt: new Date().toISOString(),
+        seq: 901,
+        latitude: 23.03,
+        longitude: 72.58,
+        speedKmh: 28,
+        heading: 180,
+      };
+
+      // Exceed the old 120/min per-device quota using spoofed X-Device-Id & bad key
+      for (let i = 0; i < 125; i++) {
+        await request(rlCtx.app)
+          .post('/api/v1/telemetry/ingest')
+          .set('X-Device-Id', dev.deviceUid)
+          .set('X-Device-Key', 'invalid-spoofed-key')
+          .send(payload)
+          .expect(401);
+      }
+
+      // Post-auth device limiter must still have zero keys for this device
+      const deviceKeysBefore = await env.redis.keys('tp_test_rl:rl:ingest-device:*');
+      expect(deviceKeysBefore).toHaveLength(0);
+
+      // Legitimate device ping still succeeds (quota intact) and populates device-id bucket
+      const validRes = await request(rlCtx.app)
+        .post('/api/v1/telemetry/ingest')
+        .set('X-Device-Id', dev.deviceUid)
+        .set('X-Device-Key', dev.apiKey)
+        .send(payload)
+        .expect(200);
+
+      expect(validRes.body.data.status).toBe('processed');
+      const deviceKeysAfter = await env.redis.keys('tp_test_rl:rl:ingest-device:*');
+      expect(deviceKeysAfter).toHaveLength(1);
+    } finally {
+      rlCtx.offlineSweeper.stop();
+    }
+  });
+
+  it('purges telemetry_points older than retention window in batches while keeping recent rows', async () => {
+    const dev = env.devices[4];
+    const dbDevice = await env.prisma.gpsDevice.findUniqueOrThrow({
+      where: { deviceUid: dev.deviceUid },
+    });
+
+    const recentCountBefore = await env.prisma.telemetryPoint.count();
+
+    for (let i = 0; i < 3; i++) {
+      const oldTs = new Date(Date.now() - (31 + i) * 86_400_000);
+      await env.prisma.$executeRaw`
+        INSERT INTO telemetry_points (
+          bus_id, device_id, seq, recorded_at, latitude, longitude, location, speed_kmh, heading, h3_res8
+        ) VALUES (
+          ${dev.busId}::uuid, ${dbDevice.id}::uuid, ${1000 + i}, ${oldTs},
+          23.0225, 72.5714, ST_SetSRID(ST_MakePoint(72.5714, 23.0225), 4326), 25, 0, '883d8242c9fffff'
+        )
+      `;
+    }
+
+    const deleted = await env.ctx.telemetryRetentionJob.purgeExpiredOnce(30, 2);
+    expect(deleted).toBe(3);
+
+    const remainingCount = await env.prisma.telemetryPoint.count();
+    expect(remainingCount).toBe(recentCountBefore);
+  });
+
+  it('returns 413 PAYLOAD_TOO_LARGE instead of 500 when body exceeds 100kb limit', async () => {
+    const dev = env.devices[4];
+    const res = await request(env.ctx.app)
+      .post('/api/v1/telemetry/ingest')
+      .set('X-Device-Id', dev.deviceUid)
+      .set('X-Device-Key', dev.apiKey)
+      .send({
+        recordedAt: new Date().toISOString(),
+        seq: 1999,
+        latitude: 23.0225,
+        longitude: 72.5714,
+        speedKmh: 25,
+        heading: 0,
+        pad: 'x'.repeat(105_000),
+      })
+      .expect(413);
+
+    expect(res.body.error.code).toBe('PAYLOAD_TOO_LARGE');
   });
 });

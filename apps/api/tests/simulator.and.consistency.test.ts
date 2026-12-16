@@ -120,5 +120,24 @@ describe('Simulator Boundary, Offline Recovery & Cross-Endpoint Connectivity Con
       .set(auth)
       .expect(200);
     expect(ovRecovered.body.data.onlineBuses).toBe(4);
+
+    // Retiring an online bus immediately removes it from Redis online set and H3 heatmap (BUG-005)
+    await request(env.ctx.app)
+      .delete(`/api/v1/buses/${env.devices[0].busId}`)
+      .set(auth)
+      .expect(200);
+
+    const [afterLive, afterHeat] = await Promise.all([
+      request(env.ctx.app).get('/api/v1/tracking/live').set(auth).expect(200),
+      request(env.ctx.app).get('/api/v1/heatmap/live').set(auth).expect(200),
+    ]);
+    const liveCount = afterLive.body.data.filter((b: { status: string }) => b.status === 'ONLINE').length;
+    const heatSum = afterHeat.body.data.cells.reduce(
+      (sum: number, c: { busCount: number }) => sum + c.busCount,
+      0,
+    );
+    expect(liveCount).toBe(3);
+    expect(afterHeat.body.data.totalOnlineBuses).toBe(3);
+    expect(heatSum).toBe(3);
   });
 });
