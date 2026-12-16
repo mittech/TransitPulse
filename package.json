@@ -1,0 +1,24 @@
+{
+  "name": "transitpulse",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TransitPulse — Real-Time Transit Intelligence Platform (Simulated Ahmedabad Fleet)",
+  "workspaces": [
+    "packages/shared",
+    "apps/api",
+    "apps/web",
+    "apps/simulator"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev --workspace=@transitpulse/api",
+    "dev:web": "npm run dev --workspace=@transitpulse/web",
+    "dev:sim": "npm run dev --workspace=@transitpulse/simulator",
+    "build": "npm run build --workspace=@transitpulse/shared && npm run build --workspace=@transitpulse/api && npm run build --workspace=@transitpulse/web && npm run build --workspace=@transitpulse/simulator",
+    "test": "npm run test --workspace=@transitpulse/api",
+    "db:migrate": "npm run db:migrate --workspace=@transitpulse/api",
+    "db:seed": "npm run db:seed --workspace=@transitpulse/api"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

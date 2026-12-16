@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+.simulator-keys.json
+.simulator-state.json
+.simulator.lock
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+*.log
+.vscode/
+.idea/
+.DS_Store
