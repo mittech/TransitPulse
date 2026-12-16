@@ -111,7 +111,12 @@ export async function runSeed(prisma: PrismaClient): Promise<void> {
   }
 
   // 3. Seed 20 Simulated Buses + 20 GPS Devices + Active Trips
-  const busModels = ['BYD K9 Electric Sim', 'Tata Starbus EV Sim', 'Ashok Leyland Circuit Sim', 'JBM Eco-Life Sim'];
+  const busModels = [
+    'BYD K9 Electric Sim',
+    'Tata Starbus EV Sim',
+    'Ashok Leyland Circuit Sim',
+    'JBM Eco-Life Sim',
+  ];
   const simulatorDevices: Array<{
     deviceUid: string;
     apiKey: string;

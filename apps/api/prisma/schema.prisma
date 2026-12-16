@@ -222,6 +222,7 @@ model TelemetryPoint {
   @@unique([deviceId, recordedAt], map: "uq_telemetry_device_recorded")
   @@index([busId, recordedAt(sort: Desc)], map: "idx_telemetry_bus_recorded")
   @@index([tripId, recordedAt(sort: Asc)], map: "idx_telemetry_trip_recorded")
+  @@index([recordedAt], map: "idx_telemetry_recorded_at")
   @@map("telemetry_points")
 }
 
