@@ -1,0 +1,93 @@
+name: E2E Smoke
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  e2e-smoke:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_USER: transitpulse_admin
+          POSTGRES_PASSWORD: ci_postgres_password
+          POSTGRES_DB: transitpulse
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U transitpulse_admin -d transitpulse"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://transitpulse_admin:ci_postgres_password@127.0.0.1:5432/transitpulse?schema=public
+      REDIS_URL: redis://127.0.0.1:6379/0
+      JWT_ACCESS_SECRET: ci_e2e_access_secret_minimum_32_characters_long
+      JWT_REFRESH_SECRET: ci_e2e_refresh_secret_minimum_32_characters_long
+      DEVICE_KEY_PEPPER: ci_e2e_device_pepper_minimum_32_characters_long
+      CORS_ORIGIN: http://localhost:5173
+      SIMULATOR_API_URL: http://127.0.0.1:4000
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Generate Prisma client, migrate & seed
+        run: |
+          npm run db:generate --workspace=@transitpulse/api
+          npm run db:migrate
+          npm run db:seed
+
+      - name: Build shared contracts & API
+        run: npm run build --workspace=@transitpulse/shared && npm run build --workspace=@transitpulse/api
+
+      - name: Start API, Simulator, and Web app
+        run: |
+          nohup npm run start --workspace=@transitpulse/api > api.log 2>&1 &
+          nohup npm run dev:sim -- --faults > sim.log 2>&1 &
+          nohup npm run dev:web -- --host 127.0.0.1 --port 5173 > web.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4000/api/v1/health/ready >/dev/null && curl -fsS http://127.0.0.1:5173 >/dev/null; then
+              echo "Stack ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat api.log sim.log web.log
+          exit 1
+
+      - name: Run Playwright smoke tests on Chromium
+        run: npx playwright test --config=tests/e2e/playwright.config.ts --project=chromium --grep @smoke
+
+      - name: Upload Playwright HTML Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: tests/e2e/playwright-report/
+          retention-days: 14

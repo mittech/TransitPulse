@@ -16,9 +16,17 @@
     "build": "npm run build --workspace=@transitpulse/shared && npm run build --workspace=@transitpulse/api && npm run build --workspace=@transitpulse/web && npm run build --workspace=@transitpulse/simulator",
     "test": "npm run test --workspace=@transitpulse/api",
     "db:migrate": "npm run db:migrate --workspace=@transitpulse/api",
-    "db:seed": "npm run db:seed --workspace=@transitpulse/api"
+    "db:seed": "npm run db:seed --workspace=@transitpulse/api",
+    "test:e2e": "playwright test --config=tests/e2e/playwright.config.ts",
+    "test:e2e:smoke": "playwright test --config=tests/e2e/playwright.config.ts --grep @smoke",
+    "test:e2e:headed": "playwright test --config=tests/e2e/playwright.config.ts --headed",
+    "test:e2e:report": "playwright show-report tests/e2e/playwright-report"
   },
   "engines": {
     "node": ">=22.0.0"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.0"
   }
 }
