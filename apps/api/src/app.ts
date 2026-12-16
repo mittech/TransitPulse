@@ -39,6 +39,7 @@ export interface AppContext {
   keys: RedisKeys;
   heatmapService: HeatmapService;
   trackingService: TrackingService;
+  alertEngine: AlertEngineService;
   offlineSweeper: OfflineSweeper;
   telemetryRetentionJob: TelemetryRetentionJob;
 }
@@ -190,12 +191,23 @@ export function createApp(deps: {
   apiProtected.use('/heatmap', createHeatmapRouter(heatmapService, auditService));
   apiProtected.use(
     '/buses',
-    createFleetRouter(deps.prisma, deps.redis, keys, auditService, lua, heatmapService, deps.realtime),
+    createFleetRouter(
+      deps.prisma,
+      deps.redis,
+      keys,
+      auditService,
+      lua,
+      heatmapService,
+      deps.realtime,
+    ),
   );
   apiProtected.use('/devices', createDevicesRouter(deps.prisma, deps.redis, keys, auditService));
   apiProtected.use('/routes', createRoutesRouter(deps.prisma, deps.redis, keys, auditService));
   apiProtected.use('/trips', createTripsRouter(deps.prisma, auditService));
-  apiProtected.use('/alerts', createAlertsRouter(deps.prisma, deps.redis, keys, auditService, deps.realtime));
+  apiProtected.use(
+    '/alerts',
+    createAlertsRouter(deps.prisma, deps.redis, keys, auditService, deps.realtime),
+  );
   apiProtected.use('/audit-logs', createAuditRouter(auditService));
 
   app.use('/api/v1', apiProtected);
@@ -213,5 +225,13 @@ export function createApp(deps: {
 
   app.use(errorHandler);
 
-  return { app, keys, heatmapService, trackingService, offlineSweeper, telemetryRetentionJob };
+  return {
+    app,
+    keys,
+    heatmapService,
+    trackingService,
+    alertEngine,
+    offlineSweeper,
+    telemetryRetentionJob,
+  };
 }

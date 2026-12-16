@@ -143,6 +143,7 @@ describe('Spatial Alerts (Incident Grouping, Auto-Recovery & PostGIS Deviation)'
         return (origFindFirst as (...a: unknown[]) => unknown)(...args);
       },
       configurable: true,
+      writable: true,
     });
 
     try {
@@ -181,7 +182,9 @@ describe('Spatial Alerts (Incident Grouping, Auto-Recovery & PostGIS Deviation)'
         .expect(200);
 
       expect(await env.redis.exists(env.ctx.keys.alertActive(dev.busId, 'OVERSPEED'))).toBe(1);
-      expect(await env.redis.exists(env.ctx.keys.alertActive(dev.busId, 'ROUTE_DEVIATION'))).toBe(0);
+      expect(await env.redis.exists(env.ctx.keys.alertActive(dev.busId, 'ROUTE_DEVIATION'))).toBe(
+        0,
+      );
 
       // 3. First compliant ping -> checks active OVERSPEED once (stays OPEN), skips ROUTE_DEVIATION
       findFirstCalls = 0;
@@ -235,7 +238,72 @@ describe('Spatial Alerts (Incident Grouping, Auto-Recovery & PostGIS Deviation)'
         .expect(200);
       expect(findFirstCalls).toBe(0);
     } finally {
-      delete (env.prisma.alert as unknown as Record<string, unknown>).findFirst;
+      Object.defineProperty(env.prisma.alert, 'findFirst', {
+        value: origFindFirst,
+        configurable: true,
+        writable: true,
+      });
     }
+  });
+
+  it('recreates active markers from DB after Redis flush so compliant pings still auto-resolve', async () => {
+    const dev = env.devices[2];
+    const stopOnRoute = await env.prisma.stop.findFirstOrThrow({
+      where: { route: { code: dev.routeCode } },
+      orderBy: { sequenceOrder: 'asc' },
+    });
+    const baseTime = Date.now() - 25_000;
+
+    // 1. Trigger overspeed violation -> marker set with 24h TTL
+    await request(env.ctx.app)
+      .post('/api/v1/telemetry/ingest')
+      .set('X-Device-Id', dev.deviceUid)
+      .set('X-Device-Key', dev.apiKey)
+      .send({
+        recordedAt: new Date(baseTime).toISOString(),
+        seq: 1,
+        latitude: stopOnRoute.latitude,
+        longitude: stopOnRoute.longitude,
+        speedKmh: 85,
+        heading: 90,
+      })
+      .expect(200);
+
+    const markerKey = env.ctx.keys.alertActive(dev.busId, 'OVERSPEED');
+    const ttl = await env.redis.ttl(markerKey);
+    expect(ttl).toBeGreaterThan(0);
+    expect(ttl).toBeLessThanOrEqual(24 * 60 * 60);
+
+    // 2. Simulate Redis flush + startup marker sync from DB
+    await env.redis.flushdb();
+    expect(await env.redis.exists(markerKey)).toBe(0);
+
+    const synced = await env.ctx.alertEngine.syncActiveMarkersFromDb();
+    expect(synced).toBeGreaterThanOrEqual(1);
+    expect(await env.redis.exists(markerKey)).toBe(1);
+
+    // 3. Send 2 compliant pings -> alert must auto-resolve in DB
+    for (let i = 1; i <= 2; i++) {
+      await request(env.ctx.app)
+        .post('/api/v1/telemetry/ingest')
+        .set('X-Device-Id', dev.deviceUid)
+        .set('X-Device-Key', dev.apiKey)
+        .send({
+          recordedAt: new Date(baseTime + i * 5000).toISOString(),
+          seq: i + 1,
+          latitude: stopOnRoute.latitude,
+          longitude: stopOnRoute.longitude,
+          speedKmh: 38,
+          heading: 90,
+        })
+        .expect(200);
+    }
+
+    const alertAfter = await env.prisma.alert.findFirstOrThrow({
+      where: { busId: dev.busId, type: 'OVERSPEED' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(alertAfter.status).toBe('RESOLVED');
+    expect(alertAfter.autoResolved).toBe(true);
   });
 });

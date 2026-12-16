@@ -86,6 +86,8 @@ export class RouteDeviationAlertRule implements IAlertRule {
   }
 }
 
+const ALERT_ACTIVE_TTL_SECONDS = 24 * 60 * 60;
+
 export class AlertEngineService {
   private readonly rules: IAlertRule[];
 
@@ -101,6 +103,28 @@ export class AlertEngineService {
 
   private recoveryKey(busId: string, type: AlertType): string {
     return `${this.keys.alertCooldown(busId, type)}:recovery`;
+  }
+
+  /** Rebuilds Redis active-incident markers from durable DB state on startup. */
+  async syncActiveMarkersFromDb(): Promise<number> {
+    const active = await this.prisma.alert.findMany({
+      where: { status: { in: ['OPEN', 'ACKNOWLEDGED'] } },
+      select: { busId: true, type: true },
+      distinct: ['busId', 'type'],
+    });
+    if (active.length === 0) return 0;
+
+    const pipeline = this.redis.pipeline();
+    for (const item of active) {
+      pipeline.set(
+        this.keys.alertActive(item.busId, item.type),
+        '1',
+        'EX',
+        ALERT_ACTIVE_TTL_SECONDS,
+      );
+    }
+    await pipeline.exec();
+    return active.length;
   }
 
   async evaluateAndDispatch(ctx: TelemetryAlertContext): Promise<RealtimeAlertEvent[]> {
@@ -177,7 +201,12 @@ export class AlertEngineService {
       });
 
       if (existingActive) {
-        await this.redis.set(this.keys.alertActive(ctx.busId, candidate.type), '1');
+        await this.redis.set(
+          this.keys.alertActive(ctx.busId, candidate.type),
+          '1',
+          'EX',
+          ALERT_ACTIVE_TTL_SECONDS,
+        );
         const nextSeverity: AlertSeverity =
           existingActive.severity === 'CRITICAL' || candidate.severity === 'CRITICAL'
             ? 'CRITICAL'
@@ -265,7 +294,12 @@ export class AlertEngineService {
         RETURNING id, created_at, first_seen_at, last_seen_at
       `);
 
-      await this.redis.set(this.keys.alertActive(ctx.busId, candidate.type), '1');
+      await this.redis.set(
+        this.keys.alertActive(ctx.busId, candidate.type),
+        '1',
+        'EX',
+        ALERT_ACTIVE_TTL_SECONDS,
+      );
 
       if (ctx.tripId) {
         await this.prisma.trip.update({

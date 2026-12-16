@@ -16,7 +16,13 @@ async function bootstrap() {
 
   const server = http.createServer();
   const realtime = createRealtimeHub(server);
-  const { app, offlineSweeper, telemetryRetentionJob } = createApp({ prisma, redis, realtime });
+  const { app, alertEngine, offlineSweeper, telemetryRetentionJob } = createApp({
+    prisma,
+    redis,
+    realtime,
+  });
+
+  await alertEngine.syncActiveMarkersFromDb();
 
   server.on('request', app);
 
