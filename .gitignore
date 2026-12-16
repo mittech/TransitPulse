@@ -1,15 +1,42 @@
+# Environment variables
 .env
 .env.*
 !.env.example
+
+# Simulator secrets and state
 .simulator-keys.json
 .simulator-state.json
 .simulator.lock
+
+# Dependencies
 node_modules/
+
+# Build and test output
 dist/
 build/
 coverage/
 *.tsbuildinfo
+
+# Logs
 *.log
+
+# IDE settings
 .vscode/
 .idea/
+
+# Operating system
 .DS_Store
+Thumbs.db
+
+# Security and private keys
+*.pem
+*.key
+*.p12
+*.pfx
+*.ppk
+id_rsa
+id_ed25519
+
+# Database backups
+*.dump
+*.backup
