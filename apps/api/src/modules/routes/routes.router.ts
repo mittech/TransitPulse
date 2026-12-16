@@ -21,10 +21,15 @@ const CreateRouteSchema = z
   .object({
     code: z.string().min(2).max(20),
     name: z.string().min(3).max(120),
-    colorHex: z.string().regex(/^#[0-9A-Fa-f]{6}$/).default('#0EA5E9'),
+    colorHex: z
+      .string()
+      .regex(/^#[0-9A-Fa-f]{6}$/)
+      .default('#0EA5E9'),
     maxSpeedKmh: z.number().int().min(10).max(140).default(60),
     deviationThresholdMeters: z.number().int().min(20).max(2000).default(150),
-    waypoints: z.array(z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)])).min(2),
+    waypoints: z
+      .array(z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)]))
+      .min(2),
     stops: z.array(StopInputSchema).min(2),
   })
   .strict();
@@ -32,7 +37,10 @@ const CreateRouteSchema = z
 const UpdateRouteSchema = z
   .object({
     name: z.string().min(3).max(120).optional(),
-    colorHex: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
+    colorHex: z
+      .string()
+      .regex(/^#[0-9A-Fa-f]{6}$/)
+      .optional(),
     maxSpeedKmh: z.number().int().min(10).max(140).optional(),
     deviationThresholdMeters: z.number().int().min(20).max(2000).optional(),
     isActive: z.boolean().optional(),
@@ -177,7 +185,14 @@ export function createRoutesRouter(
       const stops = await prisma.stop.findMany({
         where: { routeId: r.id },
         orderBy: { sequenceOrder: 'asc' },
-        select: { id: true, routeId: true, sequenceOrder: true, name: true, latitude: true, longitude: true },
+        select: {
+          id: true,
+          routeId: true,
+          sequenceOrder: true,
+          name: true,
+          latitude: true,
+          longitude: true,
+        },
       });
 
       res.json({
@@ -254,7 +269,10 @@ export function createRoutesRouter(
           name: body.name,
         });
 
-        res.status(201).json({ data: { id: routeId, code: body.code }, meta: { requestId: req.requestId, simulated: true } });
+        res.status(201).json({
+          data: { id: routeId, code: body.code },
+          meta: { requestId: req.requestId, simulated: true },
+        });
       } catch (err) {
         next(err);
       }

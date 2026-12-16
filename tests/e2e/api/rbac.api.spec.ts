@@ -21,11 +21,19 @@ test.describe('API RBAC Enforcement @rbac @negative', () => {
       extraHTTPHeaders: { Authorization: `Bearer ${viewer.accessToken}` },
     });
 
-    const routes = ((await (await adminCtx.get('/api/v1/routes')).json()) as { data: Array<{ id: string }> }).data;
+    const routes = (
+      (await (await adminCtx.get('/api/v1/routes')).json()) as { data: Array<{ id: string }> }
+    ).data;
     const sampleRouteId = routes[0].id;
-    const buses = ((await (await adminCtx.get('/api/v1/buses?limit=1')).json()) as { data: Array<{ id: string }> }).data;
+    const buses = (
+      (await (await adminCtx.get('/api/v1/buses?limit=1')).json()) as {
+        data: Array<{ id: string }>;
+      }
+    ).data;
     const sampleBusId = buses[0].id;
-    const devices = ((await (await adminCtx.get('/api/v1/devices')).json()) as { data: Array<{ id: string }> }).data;
+    const devices = (
+      (await (await adminCtx.get('/api/v1/devices')).json()) as { data: Array<{ id: string }> }
+    ).data;
     const sampleDeviceId = devices[0].id;
 
     // Audit Logs: ADMIN only
@@ -45,17 +53,27 @@ test.describe('API RBAC Enforcement @rbac @negative', () => {
         })
       ).status(),
     ).toBe(403);
-    expect((await viewerCtx.patch(`/api/v1/buses/${sampleBusId}`, { data: { capacity: 50 } })).status()).toBe(403);
+    expect(
+      (await viewerCtx.patch(`/api/v1/buses/${sampleBusId}`, { data: { capacity: 50 } })).status(),
+    ).toBe(403);
     expect((await viewerCtx.delete(`/api/v1/buses/${sampleBusId}`)).status()).toBe(403);
     expect((await opCtx.delete(`/api/v1/buses/${sampleBusId}`)).status()).toBe(403);
 
     // Devices writes: VIEWER and OPERATOR blocked on POST/PATCH/rotate-key
-    expect((await viewerCtx.post('/api/v1/devices', { data: { deviceUid: 'E2E-DEV-NO' } })).status()).toBe(403);
-    expect((await opCtx.post('/api/v1/devices', { data: { deviceUid: 'E2E-DEV-NO' } })).status()).toBe(403);
+    expect(
+      (await viewerCtx.post('/api/v1/devices', { data: { deviceUid: 'E2E-DEV-NO' } })).status(),
+    ).toBe(403);
+    expect(
+      (await opCtx.post('/api/v1/devices', { data: { deviceUid: 'E2E-DEV-NO' } })).status(),
+    ).toBe(403);
     expect((await opCtx.post(`/api/v1/devices/${sampleDeviceId}/rotate-key`)).status()).toBe(403);
 
     // Routes writes: VIEWER blocked on POST/PATCH; OPERATOR blocked on POST
-    expect((await viewerCtx.patch(`/api/v1/routes/${sampleRouteId}`, { data: { maxSpeedKmh: 60 } })).status()).toBe(403);
+    expect(
+      (
+        await viewerCtx.patch(`/api/v1/routes/${sampleRouteId}`, { data: { maxSpeedKmh: 60 } })
+      ).status(),
+    ).toBe(403);
     expect(
       (
         await opCtx.post('/api/v1/routes', {
@@ -77,7 +95,11 @@ test.describe('API RBAC Enforcement @rbac @negative', () => {
 
     // Trips writes: VIEWER blocked
     expect(
-      (await viewerCtx.post('/api/v1/trips', { data: { busId: sampleBusId, routeId: sampleRouteId } })).status(),
+      (
+        await viewerCtx.post('/api/v1/trips', {
+          data: { busId: sampleBusId, routeId: sampleRouteId },
+        })
+      ).status(),
     ).toBe(403);
 
     await Promise.all([adminCtx.dispose(), opCtx.dispose(), viewerCtx.dispose()]);

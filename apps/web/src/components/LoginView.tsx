@@ -5,9 +5,24 @@ import { useTransit } from '../context/TransitContext';
 import { ApiClientError } from '../api/client';
 
 const DEMO_ACCOUNTS = [
-  { label: 'Admin', email: 'admin@transitpulse.local', pass: 'Admin@Transit2026!', desc: 'Full Ops + Devices + Audit' },
-  { label: 'Operator', email: 'operator@transitpulse.local', pass: 'Operator@Transit2026!', desc: 'Dispatch + Alerts + Fleet' },
-  { label: 'Viewer', email: 'viewer@transitpulse.local', pass: 'Viewer@Transit2026!', desc: 'Read-Only Telemetry' },
+  {
+    label: 'Admin',
+    email: 'admin@transitpulse.local',
+    pass: 'Admin@Transit2026!',
+    desc: 'Full Ops + Devices + Audit',
+  },
+  {
+    label: 'Operator',
+    email: 'operator@transitpulse.local',
+    pass: 'Operator@Transit2026!',
+    desc: 'Dispatch + Alerts + Fleet',
+  },
+  {
+    label: 'Viewer',
+    email: 'viewer@transitpulse.local',
+    pass: 'Viewer@Transit2026!',
+    desc: 'Read-Only Telemetry',
+  },
 ];
 
 export const LoginView: React.FC = () => {
@@ -62,13 +77,17 @@ export const LoginView: React.FC = () => {
             </div>
             <h2 className="text-xl font-semibold text-slate-100">Operator Sign-In</h2>
             <p className="text-xs text-slate-400 mt-1">
-              Authenticate to access simulated Ahmedabad fleet telemetry, H3 heatmaps, and alert triage.
+              Authenticate to access simulated Ahmedabad fleet telemetry, H3 heatmaps, and alert
+              triage.
             </p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label htmlFor="login-email" className="block text-xs font-medium text-slate-300 mb-1.5">
+              <label
+                htmlFor="login-email"
+                className="block text-xs font-medium text-slate-300 mb-1.5"
+              >
                 Email
               </label>
               <input
@@ -85,7 +104,10 @@ export const LoginView: React.FC = () => {
             </div>
 
             <div>
-              <label htmlFor="login-password" className="block text-xs font-medium text-slate-300 mb-1.5">
+              <label
+                htmlFor="login-password"
+                className="block text-xs font-medium text-slate-300 mb-1.5"
+              >
                 Password
               </label>
               <div className="relative">

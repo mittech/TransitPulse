@@ -65,29 +65,35 @@ export function createAuthRouter(
     },
   );
 
-  router.post('/refresh', refreshLimiter, validate({ body: RefreshSchema }), async (req, res, next) => {
-    try {
-      const token = (req.cookies?.[REFRESH_COOKIE] as string | undefined) || req.body?.refreshToken;
-      if (!token) {
-        throw new UnauthorizedError('Refresh token missing', 'INVALID_REFRESH_TOKEN');
+  router.post(
+    '/refresh',
+    refreshLimiter,
+    validate({ body: RefreshSchema }),
+    async (req, res, next) => {
+      try {
+        const token =
+          (req.cookies?.[REFRESH_COOKIE] as string | undefined) || req.body?.refreshToken;
+        if (!token) {
+          throw new UnauthorizedError('Refresh token missing', 'INVALID_REFRESH_TOKEN');
+        }
+        const result = await authService.refresh(token, {
+          ipAddress: req.ip || null,
+          userAgent: req.header('user-agent') || null,
+          requestId: req.requestId,
+        });
+        setRefreshCookie(res, result.refreshToken);
+        res.json({
+          data: {
+            accessToken: result.accessToken,
+            user: result.user,
+          },
+          meta: { requestId: req.requestId },
+        });
+      } catch (err) {
+        next(err);
       }
-      const result = await authService.refresh(token, {
-        ipAddress: req.ip || null,
-        userAgent: req.header('user-agent') || null,
-        requestId: req.requestId,
-      });
-      setRefreshCookie(res, result.refreshToken);
-      res.json({
-        data: {
-          accessToken: result.accessToken,
-          user: result.user,
-        },
-        meta: { requestId: req.requestId },
-      });
-    } catch (err) {
-      next(err);
-    }
-  });
+    },
+  );
 
   router.post('/logout', authMiddleware, async (req, res, next) => {
     try {

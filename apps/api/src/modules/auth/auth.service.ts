@@ -15,8 +15,7 @@ export interface AuthContextMeta {
 }
 
 // Pre-computed scrypt format matching crypto.ts parameters to equalize missing-user login timing
-const DUMMY_PASSWORD_HASH =
-  'scrypt$16384$8$1$00000000000000000000000000000000$' + '0'.repeat(128);
+const DUMMY_PASSWORD_HASH = 'scrypt$16384$8$1$00000000000000000000000000000000$' + '0'.repeat(128);
 
 export class AuthService {
   constructor(
@@ -151,7 +150,10 @@ export class AuthService {
         userAgent: meta.userAgent,
         requestId: meta.requestId,
       });
-      throw new UnauthorizedError('Refresh token reuse detected; session revoked', 'TOKEN_REUSE_DETECTED');
+      throw new UnauthorizedError(
+        'Refresh token reuse detected; session revoked',
+        'TOKEN_REUSE_DETECTED',
+      );
     };
 
     // Reuse detection: if token was already revoked, revoke entire family
@@ -161,7 +163,10 @@ export class AuthService {
     }
 
     if (existing.expiresAt.getTime() <= Date.now() || !existing.user.isActive) {
-      throw new UnauthorizedError('Refresh token expired or user inactive', 'INVALID_REFRESH_TOKEN');
+      throw new UnauthorizedError(
+        'Refresh token expired or user inactive',
+        'INVALID_REFRESH_TOKEN',
+      );
     }
 
     const env = getEnv();
@@ -209,7 +214,12 @@ export class AuthService {
     };
   }
 
-  async logout(rawRefreshToken: string | undefined, userId: string, role: string, meta: AuthContextMeta) {
+  async logout(
+    rawRefreshToken: string | undefined,
+    userId: string,
+    role: string,
+    meta: AuthContextMeta,
+  ) {
     if (rawRefreshToken) {
       const tokenHash = sha256Hex(rawRefreshToken);
       const existing = await this.prisma.refreshToken.findUnique({ where: { tokenHash } });

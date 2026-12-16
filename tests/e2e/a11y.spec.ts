@@ -10,9 +10,7 @@ test.describe('Accessibility Checks (@axe-core/playwright) @a11y', () => {
     const login = new LoginPage(page);
     await login.goto();
 
-    const results = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa'])
-      .analyze();
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
 
     expect(
       results.violations,

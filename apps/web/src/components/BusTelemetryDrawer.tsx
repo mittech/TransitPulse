@@ -9,10 +9,29 @@ interface BusDetailResponse {
   registrationPlate: string;
   model: string;
   capacity: number;
-  assignedRoute: { id: string; code: string; name: string; colorHex: string; maxSpeedKmh: number } | null;
+  assignedRoute: {
+    id: string;
+    code: string;
+    name: string;
+    colorHex: string;
+    maxSpeedKmh: number;
+  } | null;
   device: { id: string; deviceUid: string; status: string; lastHeartbeatAt: string | null } | null;
-  trips: Array<{ id: string; status: string; distanceMeters: number; maxSpeedKmh: number; pointCount: number }>;
-  alerts: Array<{ id: string; type: string; severity: string; status: string; message: string; createdAt: string }>;
+  trips: Array<{
+    id: string;
+    status: string;
+    distanceMeters: number;
+    maxSpeedKmh: number;
+    pointCount: number;
+  }>;
+  alerts: Array<{
+    id: string;
+    type: string;
+    severity: string;
+    status: string;
+    message: string;
+    createdAt: string;
+  }>;
 }
 
 interface BusTelemetryDrawerProps {
@@ -53,7 +72,9 @@ export const BusTelemetryDrawer: React.FC<BusTelemetryDrawerProps> = ({
       <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <span className="font-mono font-semibold text-sm text-slate-100">{bus.fleetNumber}</span>
+            <span className="font-mono font-semibold text-sm text-slate-100">
+              {bus.fleetNumber}
+            </span>
             <span
               className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
                 bus.status === 'ONLINE'

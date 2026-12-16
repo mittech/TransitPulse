@@ -54,13 +54,20 @@ export const openApiSpec: JsonObject = {
   },
   paths: {
     '/health': {
-      get: { summary: 'Liveness probe', tags: ['Health'], responses: { '200': { description: 'OK' } } },
+      get: {
+        summary: 'Liveness probe',
+        tags: ['Health'],
+        responses: { '200': { description: 'OK' } },
+      },
     },
     '/health/ready': {
       get: {
         summary: 'Readiness probe (PostgreSQL + PostGIS + Redis)',
         tags: ['Health'],
-        responses: { '200': { description: 'Ready' }, '503': { description: 'Dependency unavailable' } },
+        responses: {
+          '200': { description: 'Ready' },
+          '503': { description: 'Dependency unavailable' },
+        },
       },
     },
     '/auth/login': {
@@ -69,19 +76,27 @@ export const openApiSpec: JsonObject = {
         tags: ['Auth'],
         requestBody: {
           required: true,
-          content: { 'application/json': { schema: { $ref: '#/components/schemas/LoginRequest' } } },
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/LoginRequest' } },
+          },
         },
         responses: {
-          '200': { description: 'Authenticated (refresh token set in httpOnly tp_refresh_token cookie)' },
+          '200': {
+            description: 'Authenticated (refresh token set in httpOnly tp_refresh_token cookie)',
+          },
           '401': { description: 'Invalid credentials' },
         },
       },
     },
     '/auth/refresh': {
       post: {
-        summary: 'Rotate httpOnly refresh cookie (or non-browser body refreshToken) and issue new access JWT',
+        summary:
+          'Rotate httpOnly refresh cookie (or non-browser body refreshToken) and issue new access JWT',
         tags: ['Auth'],
-        responses: { '200': { description: 'Rotated (new httpOnly tp_refresh_token cookie set)' }, '401': { description: 'Invalid or reused token' } },
+        responses: {
+          '200': { description: 'Rotated (new httpOnly tp_refresh_token cookie set)' },
+          '401': { description: 'Invalid or reused token' },
+        },
       },
     },
     '/auth/logout': {
@@ -107,7 +122,9 @@ export const openApiSpec: JsonObject = {
         security: [{ DeviceId: [], DeviceKey: [] }],
         requestBody: {
           required: true,
-          content: { 'application/json': { schema: { $ref: '#/components/schemas/TelemetryIngest' } } },
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/TelemetryIngest' } },
+          },
         },
         responses: {
           '200': { description: 'Processed or duplicate_ignored' },
@@ -138,7 +155,9 @@ export const openApiSpec: JsonObject = {
         summary: 'Detailed telemetry, active trip, and recent alerts for a single bus',
         tags: ['Tracking'],
         security: [{ BearerAuth: [] }],
-        parameters: [{ name: 'busId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        parameters: [
+          { name: 'busId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+        ],
         responses: { '200': { description: 'Bus detail' }, '404': { description: 'Not found' } },
       },
     },
@@ -155,47 +174,135 @@ export const openApiSpec: JsonObject = {
         summary: 'Reconcile Redis H3 counters against active online buses (ADMIN)',
         tags: ['Heatmap'],
         security: [{ BearerAuth: [] }],
-        responses: { '200': { description: 'Reconciliation report' }, '403': { description: 'Forbidden' } },
+        responses: {
+          '200': { description: 'Reconciliation report' },
+          '403': { description: 'Forbidden' },
+        },
       },
     },
     '/buses': {
-      get: { summary: 'List fleet buses', tags: ['Fleet'], security: [{ BearerAuth: [] }], responses: { '200': { description: 'Fleet list' } } },
-      post: { summary: 'Create bus (ADMIN/OPERATOR)', tags: ['Fleet'], security: [{ BearerAuth: [] }], responses: { '201': { description: 'Created' } } },
+      get: {
+        summary: 'List fleet buses',
+        tags: ['Fleet'],
+        security: [{ BearerAuth: [] }],
+        responses: { '200': { description: 'Fleet list' } },
+      },
+      post: {
+        summary: 'Create bus (ADMIN/OPERATOR)',
+        tags: ['Fleet'],
+        security: [{ BearerAuth: [] }],
+        responses: { '201': { description: 'Created' } },
+      },
     },
     '/buses/{id}': {
-      get: { summary: 'Get bus', tags: ['Fleet'], security: [{ BearerAuth: [] }], responses: { '200': { description: 'Bus' } } },
-      patch: { summary: 'Update bus (ADMIN/OPERATOR)', tags: ['Fleet'], security: [{ BearerAuth: [] }], responses: { '200': { description: 'Updated' } } },
-      delete: { summary: 'Retire bus (ADMIN)', tags: ['Fleet'], security: [{ BearerAuth: [] }], responses: { '200': { description: 'Retired' } } },
+      get: {
+        summary: 'Get bus',
+        tags: ['Fleet'],
+        security: [{ BearerAuth: [] }],
+        responses: { '200': { description: 'Bus' } },
+      },
+      patch: {
+        summary: 'Update bus (ADMIN/OPERATOR)',
+        tags: ['Fleet'],
+        security: [{ BearerAuth: [] }],
+        responses: { '200': { description: 'Updated' } },
+      },
+      delete: {
+        summary: 'Retire bus (ADMIN)',
+        tags: ['Fleet'],
+        security: [{ BearerAuth: [] }],
+        responses: { '200': { description: 'Retired' } },
+      },
     },
     '/devices': {
-      get: { summary: 'List GPS devices', tags: ['Devices'], security: [{ BearerAuth: [] }], responses: { '200': { description: 'Device list' } } },
-      post: { summary: 'Provision GPS device (ADMIN)', tags: ['Devices'], security: [{ BearerAuth: [] }], responses: { '201': { description: 'Provisioned with one-time API key' } } },
+      get: {
+        summary: 'List GPS devices',
+        tags: ['Devices'],
+        security: [{ BearerAuth: [] }],
+        responses: { '200': { description: 'Device list' } },
+      },
+      post: {
+        summary: 'Provision GPS device (ADMIN)',
+        tags: ['Devices'],
+        security: [{ BearerAuth: [] }],
+        responses: { '201': { description: 'Provisioned with one-time API key' } },
+      },
     },
     '/devices/{id}/rotate-key': {
-      post: { summary: 'Rotate device API key (ADMIN)', tags: ['Devices'], security: [{ BearerAuth: [] }], responses: { '200': { description: 'Rotated with one-time API key' } } },
+      post: {
+        summary: 'Rotate device API key (ADMIN)',
+        tags: ['Devices'],
+        security: [{ BearerAuth: [] }],
+        responses: { '200': { description: 'Rotated with one-time API key' } },
+      },
     },
     '/routes': {
-      get: { summary: 'List routes with GeoJSON and ordered stops', tags: ['Routes'], security: [{ BearerAuth: [] }], responses: { '200': { description: 'Routes' } } },
-      post: { summary: 'Create synthetic route (ADMIN)', tags: ['Routes'], security: [{ BearerAuth: [] }], responses: { '201': { description: 'Created' } } },
+      get: {
+        summary: 'List routes with GeoJSON and ordered stops',
+        tags: ['Routes'],
+        security: [{ BearerAuth: [] }],
+        responses: { '200': { description: 'Routes' } },
+      },
+      post: {
+        summary: 'Create synthetic route (ADMIN)',
+        tags: ['Routes'],
+        security: [{ BearerAuth: [] }],
+        responses: { '201': { description: 'Created' } },
+      },
     },
     '/trips': {
-      get: { summary: 'List trips', tags: ['Trips'], security: [{ BearerAuth: [] }], responses: { '200': { description: 'Trips' } } },
-      post: { summary: 'Start trip (ADMIN/OPERATOR)', tags: ['Trips'], security: [{ BearerAuth: [] }], responses: { '201': { description: 'Created' } } },
+      get: {
+        summary: 'List trips',
+        tags: ['Trips'],
+        security: [{ BearerAuth: [] }],
+        responses: { '200': { description: 'Trips' } },
+      },
+      post: {
+        summary: 'Start trip (ADMIN/OPERATOR)',
+        tags: ['Trips'],
+        security: [{ BearerAuth: [] }],
+        responses: { '201': { description: 'Created' } },
+      },
     },
     '/trips/{id}/telemetry': {
-      get: { summary: 'Trip GPS breadcrumb trajectory', tags: ['Trips'], security: [{ BearerAuth: [] }], responses: { '200': { description: 'Trajectory & planned geometry' } } },
+      get: {
+        summary: 'Trip GPS breadcrumb trajectory',
+        tags: ['Trips'],
+        security: [{ BearerAuth: [] }],
+        responses: { '200': { description: 'Trajectory & planned geometry' } },
+      },
     },
     '/alerts': {
-      get: { summary: 'List overspeed & route deviation alerts', tags: ['Alerts'], security: [{ BearerAuth: [] }], responses: { '200': { description: 'Alerts' } } },
+      get: {
+        summary: 'List overspeed & route deviation alerts',
+        tags: ['Alerts'],
+        security: [{ BearerAuth: [] }],
+        responses: { '200': { description: 'Alerts' } },
+      },
     },
     '/alerts/{id}/acknowledge': {
-      patch: { summary: 'Acknowledge alert (ADMIN/OPERATOR)', tags: ['Alerts'], security: [{ BearerAuth: [] }], responses: { '200': { description: 'Acknowledged' } } },
+      patch: {
+        summary: 'Acknowledge alert (ADMIN/OPERATOR)',
+        tags: ['Alerts'],
+        security: [{ BearerAuth: [] }],
+        responses: { '200': { description: 'Acknowledged' } },
+      },
     },
     '/alerts/{id}/resolve': {
-      patch: { summary: 'Resolve alert (ADMIN/OPERATOR)', tags: ['Alerts'], security: [{ BearerAuth: [] }], responses: { '200': { description: 'Resolved' } } },
+      patch: {
+        summary: 'Resolve alert (ADMIN/OPERATOR)',
+        tags: ['Alerts'],
+        security: [{ BearerAuth: [] }],
+        responses: { '200': { description: 'Resolved' } },
+      },
     },
     '/audit-logs': {
-      get: { summary: 'Query immutable audit trail (ADMIN only)', tags: ['Audit'], security: [{ BearerAuth: [] }], responses: { '200': { description: 'Audit logs' }, '403': { description: 'Forbidden' } } },
+      get: {
+        summary: 'Query immutable audit trail (ADMIN only)',
+        tags: ['Audit'],
+        security: [{ BearerAuth: [] }],
+        responses: { '200': { description: 'Audit logs' }, '403': { description: 'Forbidden' } },
+      },
     },
   },
 };

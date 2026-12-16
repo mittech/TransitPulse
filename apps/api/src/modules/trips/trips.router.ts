@@ -91,7 +91,9 @@ export function createTripsRouter(prisma: PrismaClient, auditService: AuditServi
           busId: created.busId,
           routeId: created.routeId,
         });
-        res.status(201).json({ data: created, meta: { requestId: req.requestId, simulated: true } });
+        res
+          .status(201)
+          .json({ data: created, meta: { requestId: req.requestId, simulated: true } });
       } catch (err) {
         next(err);
       }

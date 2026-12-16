@@ -26,10 +26,7 @@ export type AlertStatus = z.infer<typeof AlertStatusSchema>;
 
 export const TelemetryIngestSchema = z
   .object({
-    recordedAt: z
-      .string()
-      .datetime({ offset: true })
-      .or(z.string().datetime()),
+    recordedAt: z.string().datetime({ offset: true }).or(z.string().datetime()),
     seq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
     latitude: z.number().finite().min(-90).max(90),
     longitude: z.number().finite().min(-180).max(180),

@@ -22,16 +22,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   onNavigateLive,
   onSelectBusAndGoLive,
 }) => {
-  const {
-    user,
-    overview,
-    analyticsSeries,
-    buses,
-    routes,
-    heatmapCells,
-    alerts,
-    acknowledgeAlert,
-  } = useTransit();
+  const { user, overview, analyticsSeries, buses, routes, heatmapCells, alerts, acknowledgeAlert } =
+    useTransit();
   const canAck = user?.role === 'ADMIN' || user?.role === 'OPERATOR';
 
   const totalCount = overview?.totalBuses ?? buses.length;
@@ -104,7 +96,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             {openAlerts.length}
           </div>
           <div className="mt-1 text-[11px] font-mono text-slate-400">
-            {overview?.openAlerts.overspeed ?? 0} speed · {overview?.openAlerts.routeDeviation ?? 0} dev
+            {overview?.openAlerts.overspeed ?? 0} speed · {overview?.openAlerts.routeDeviation ?? 0}{' '}
+            dev
           </div>
         </div>
 
@@ -114,8 +107,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             <Gauge className="w-4 h-4 text-sky-400" />
           </div>
           <div className="mt-2 font-mono text-2xl font-semibold text-slate-100 tabular-nums">
-            {overview?.avgFleetSpeedKmh ?? 0}{' '}
-            <span className="text-xs text-slate-400">km/h</span>
+            {overview?.avgFleetSpeedKmh ?? 0} <span className="text-xs text-slate-400">km/h</span>
           </div>
           <div className="mt-1 text-[11px] text-slate-400">Live online average</div>
         </div>
@@ -299,7 +291,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <div className="rounded-xl border border-slate-800 bg-[#0D1424] overflow-hidden">
             <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5 text-sky-400" /> Live Spatial Preview (Buses + H3 Density)
+                <MapPin className="w-3.5 h-3.5 text-sky-400" /> Live Spatial Preview (Buses + H3
+                Density)
               </span>
               <button
                 type="button"
@@ -326,9 +319,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         <div className="xl:col-span-5 rounded-xl border border-slate-800 bg-[#0D1424] flex flex-col max-h-[680px]">
           <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-100">Active Incident Triage</h2>
-            <span className="text-[11px] font-mono text-amber-300">
-              {openAlerts.length} Active
-            </span>
+            <span className="text-[11px] font-mono text-amber-300">{openAlerts.length} Active</span>
           </div>
           <div className="p-3 space-y-2.5 overflow-y-auto flex-1">
             {openAlerts.length === 0 ? (

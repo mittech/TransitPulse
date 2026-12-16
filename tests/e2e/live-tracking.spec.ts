@@ -8,9 +8,11 @@ test.describe('Live Tracking, Heatmap & Map Controls', () => {
     const live = new LiveTrackingPage(viewerPage);
     await live.open();
 
-    await expect.poll(async () => viewerPage.locator('.leaflet-marker-pane .leaflet-marker-icon').count(), {
-      timeout: 15_000,
-    }).toBeGreaterThanOrEqual(20);
+    await expect
+      .poll(async () => viewerPage.locator('.leaflet-marker-pane .leaflet-marker-icon').count(), {
+        timeout: 15_000,
+      })
+      .toBeGreaterThanOrEqual(20);
 
     // Wait for a live position/transform change over simulator ticks (no fixed sleep)
     const firstMarker = viewerPage.locator('.leaflet-marker-pane .leaflet-marker-icon').first();
@@ -34,7 +36,9 @@ test.describe('Live Tracking, Heatmap & Map Controls', () => {
     await live.open();
 
     await live.searchInput.fill('BUS-TP-007');
-    const marker = viewerPage.locator('.leaflet-marker-pane .leaflet-marker-icon', { hasText: 'TP-007' });
+    const marker = viewerPage.locator('.leaflet-marker-pane .leaflet-marker-icon', {
+      hasText: 'TP-007',
+    });
     await expect(marker).toBeVisible({ timeout: 15_000 });
     await marker.click({ force: true });
 
@@ -54,9 +58,15 @@ test.describe('Live Tracking, Heatmap & Map Controls', () => {
     await live.open();
 
     // H3 overlay polygons present when checked
-    await expect.poll(async () => viewerPage.locator('.leaflet-heatmap-pane path, .leaflet-overlay-pane path').count(), {
-      timeout: 15_000,
-    }).toBeGreaterThan(0);
+    await expect
+      .poll(
+        async () =>
+          viewerPage.locator('.leaflet-heatmap-pane path, .leaflet-overlay-pane path').count(),
+        {
+          timeout: 15_000,
+        },
+      )
+      .toBeGreaterThan(0);
 
     await live.heatmapCheckbox.uncheck();
     await expect(live.heatmapCheckbox).not.toBeChecked();

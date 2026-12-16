@@ -124,9 +124,9 @@ export const LiveMapCanvas: React.FC<LiveMapCanvasProps> = ({
   const routesLayerRef = useRef<L.LayerGroup | null>(null);
   const stopsLayerRef = useRef<L.LayerGroup | null>(null);
   const heatmapLayerRef = useRef<L.LayerGroup | null>(null);
-  const heatEntriesRef = useRef<Map<string, { polygon: L.Polygon; badge: L.Marker; count: number }>>(
-    new Map(),
-  );
+  const heatEntriesRef = useRef<
+    Map<string, { polygon: L.Polygon; badge: L.Marker; count: number }>
+  >(new Map());
   const busesRef = useRef<LiveBusState[]>(buses);
   busesRef.current = buses;
   const busLayerRef = useRef<L.LayerGroup | null>(null);
@@ -388,7 +388,12 @@ export const LiveMapCanvas: React.FC<LiveMapCanvasProps> = ({
   useEffect(() => {
     if (fitFleetTrigger === 0 || !mapRef.current) return;
     const pts = buses
-      .filter((b) => (!routeFilterId || b.routeId === routeFilterId) && Number.isFinite(b.latitude) && Number.isFinite(b.longitude))
+      .filter(
+        (b) =>
+          (!routeFilterId || b.routeId === routeFilterId) &&
+          Number.isFinite(b.latitude) &&
+          Number.isFinite(b.longitude),
+      )
       .map((b) => [b.latitude, b.longitude] as [number, number]);
     if (pts.length > 0) {
       mapRef.current.fitBounds(L.latLngBounds(pts).pad(0.15), { animate: true });

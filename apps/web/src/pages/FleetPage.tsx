@@ -93,7 +93,7 @@ export const FleetPage: React.FC = () => {
     });
 
     list.sort((a, b) => {
-      let cmp = 0;
+      let cmp: number;
       if (sortField === 'fleetNumber') cmp = a.fleetNumber.localeCompare(b.fleetNumber);
       else if (sortField === 'status') cmp = a.operationalStatus.localeCompare(b.operationalStatus);
       else cmp = a.connectivityStatus.localeCompare(b.connectivityStatus);
@@ -478,7 +478,9 @@ export const FleetPage: React.FC = () => {
             </div>
             <div className="flex justify-between">
               <span className="text-slate-400">Route</span>
-              <span className="text-slate-200">{detailBus.assignedRoute?.code ?? 'Unassigned'}</span>
+              <span className="text-slate-200">
+                {detailBus.assignedRoute?.code ?? 'Unassigned'}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-400">Device</span>
@@ -497,7 +499,9 @@ export const FleetPage: React.FC = () => {
             <div className="flex justify-between">
               <span className="text-slate-400">Last Speed</span>
               <span className="text-slate-200">
-                {detailBus.lastSpeedKmh !== null ? `${detailBus.lastSpeedKmh.toFixed(1)} km/h` : '—'}
+                {detailBus.lastSpeedKmh !== null
+                  ? `${detailBus.lastSpeedKmh.toFixed(1)} km/h`
+                  : '—'}
               </span>
             </div>
             <div className="flex justify-between">
@@ -629,7 +633,10 @@ export const FleetPage: React.FC = () => {
               >
                 Cancel
               </button>
-              <button type="submit" className="px-3 py-1.5 rounded bg-sky-700 hover:bg-sky-800 text-white font-medium">
+              <button
+                type="submit"
+                className="px-3 py-1.5 rounded bg-sky-700 hover:bg-sky-800 text-white font-medium"
+              >
                 Save Bus
               </button>
             </div>

@@ -12,7 +12,9 @@ export const DevicesPage: React.FC = () => {
   const [buses, setBuses] = useState<BusItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED'>(
+    'ALL',
+  );
   const [sortAsc, setSortAsc] = useState(true);
   const [page, setPage] = useState(1);
   const pageSize = 10;
@@ -22,7 +24,9 @@ export const DevicesPage: React.FC = () => {
   const [newUid, setNewUid] = useState('');
   const [newBusId, setNewBusId] = useState('');
   const [createError, setCreateError] = useState<string | null>(null);
-  const [revealedCred, setRevealedCred] = useState<{ deviceUid: string; apiKey: string } | null>(null);
+  const [revealedCred, setRevealedCred] = useState<{ deviceUid: string; apiKey: string } | null>(
+    null,
+  );
   const [copied, setCopied] = useState(false);
 
   const [confirmAction, setConfirmAction] = useState<{
@@ -90,13 +94,16 @@ export const DevicesPage: React.FC = () => {
       return;
     }
     try {
-      const res = await apiFetch<{ data: { deviceUid: string; apiKey: string } }>('/api/v1/devices', {
-        method: 'POST',
-        body: JSON.stringify({
-          deviceUid: newUid.trim(),
-          busId: newBusId || null,
-        }),
-      });
+      const res = await apiFetch<{ data: { deviceUid: string; apiKey: string } }>(
+        '/api/v1/devices',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            deviceUid: newUid.trim(),
+            busId: newBusId || null,
+          }),
+        },
+      );
       setCreateOpen(false);
       setRevealedCred({ deviceUid: res.data.deviceUid, apiKey: res.data.apiKey });
       setCopied(false);
@@ -450,7 +457,10 @@ export const DevicesPage: React.FC = () => {
               >
                 Cancel
               </button>
-              <button type="submit" className="px-3 py-1.5 rounded bg-sky-700 hover:bg-sky-600 text-white font-medium">
+              <button
+                type="submit"
+                className="px-3 py-1.5 rounded bg-sky-700 hover:bg-sky-600 text-white font-medium"
+              >
                 Generate Key
               </button>
             </div>

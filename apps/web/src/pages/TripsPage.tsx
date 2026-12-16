@@ -60,7 +60,10 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
     if (statusFilter) params.set('status', statusFilter);
     const res = await apiFetch<{ data: TripItem[] }>(`/api/v1/trips?${params.toString()}`);
     setTrips(res.data);
-    if (res.data.length > 0 && (!selectedTripId || !res.data.some((t) => t.id === selectedTripId))) {
+    if (
+      res.data.length > 0 &&
+      (!selectedTripId || !res.data.some((t) => t.id === selectedTripId))
+    ) {
       setSelectedTripId(res.data[0].id);
     }
   }, [busFilter, routeFilter, statusFilter, selectedTripId]);
@@ -82,7 +85,12 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
 
   // Split chronological in-order points into continuous segments, excluding invalid teleportation gaps
   const trajectoryStats = useMemo(() => {
-    if (!telemetry) return { segments: [] as [number, number][][], excludedGaps: 0, chronological: [] as TripTelemetryResponse['points'] };
+    if (!telemetry)
+      return {
+        segments: [] as [number, number][][],
+        excludedGaps: 0,
+        chronological: [] as TripTelemetryResponse['points'],
+      };
     const chronological = [...telemetry.points].sort(
       (a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt),
     );
@@ -310,7 +318,9 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
                 }`}
               >
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-mono font-semibold text-slate-100">{t.bus.fleetNumber}</span>
+                  <span className="font-mono font-semibold text-slate-100">
+                    {t.bus.fleetNumber}
+                  </span>
                   <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
                     {t.status}
                   </span>
@@ -366,7 +376,8 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
                 </span>
                 {trajectoryStats.excludedGaps > 0 && (
                   <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                    {trajectoryStats.excludedGaps} invalid gap{trajectoryStats.excludedGaps === 1 ? '' : 's'} omitted
+                    {trajectoryStats.excludedGaps} invalid gap
+                    {trajectoryStats.excludedGaps === 1 ? '' : 's'} omitted
                   </span>
                 )}
               </div>

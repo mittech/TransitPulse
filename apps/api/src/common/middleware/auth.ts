@@ -29,6 +29,7 @@ export interface AuthenticatedDevice {
 }
 
 declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
     interface Request {
       user?: AuthenticatedUser;
@@ -124,7 +125,12 @@ export function createDeviceAuthMiddleware(prisma: PrismaClient, redis: Redis, k
       const rawKey = req.header('x-device-key')?.trim();
 
       if (!deviceUid || !rawKey) {
-        next(new UnauthorizedError('Missing X-Device-Id or X-Device-Key header', 'DEVICE_AUTH_REQUIRED'));
+        next(
+          new UnauthorizedError(
+            'Missing X-Device-Id or X-Device-Key header',
+            'DEVICE_AUTH_REQUIRED',
+          ),
+        );
         return;
       }
 
@@ -244,7 +250,11 @@ export function createDeviceAuthMiddleware(prisma: PrismaClient, redis: Redis, k
         return;
       }
 
-      if (!deviceRecord.busId || !deviceRecord.fleetNumber || deviceRecord.operationalStatus === 'RETIRED') {
+      if (
+        !deviceRecord.busId ||
+        !deviceRecord.fleetNumber ||
+        deviceRecord.operationalStatus === 'RETIRED'
+      ) {
         next(new ConflictError('Device is not bound to an active bus', 'DEVICE_UNBOUND'));
         return;
       }

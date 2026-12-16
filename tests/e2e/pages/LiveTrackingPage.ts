@@ -35,7 +35,9 @@ export class LiveTrackingPage extends BaseShellPage {
   }
 
   fleetStripButton(fleetNumber: string): Locator {
-    return this.page.locator('div.w-80 button', { hasText: fleetNumber }).filter({ hasText: 'km/h' });
+    return this.page
+      .locator('div.w-80 button', { hasText: fleetNumber })
+      .filter({ hasText: 'km/h' });
   }
 
   drawer(): Locator {

@@ -102,7 +102,7 @@ export async function fetchAllBuses<T>(query?: string): Promise<T[]> {
   const all: T[] = [];
   const prefix = query ? `&${query.replace(/^[?&]+/, '')}` : '';
   let page = 1;
-  let totalPages = 1;
+  let totalPages: number;
 
   do {
     const res = await apiFetch<{ data: T[]; pagination?: { totalPages: number } }>(

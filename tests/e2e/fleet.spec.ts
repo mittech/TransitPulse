@@ -28,7 +28,9 @@ test.describe('Fleet Management CRUD & Validation', () => {
 
     // Duplicate fleet number rejected
     await fleet.createBus({ fleetNumber, plate: `GJ01D${suffix}`, model: 'Dup', capacity: 40 });
-    await expect(adminPage.locator('form div.text-red-400')).toContainText(/unique identifier|already exists/i);
+    await expect(adminPage.locator('form div.text-red-400')).toContainText(
+      /unique identifier|already exists/i,
+    );
     await adminPage.locator('form button', { hasText: 'Cancel' }).click();
 
     // Retire confirmation: Cancel keeps ACTIVE, Confirm sets RETIRED

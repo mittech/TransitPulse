@@ -81,9 +81,15 @@ export const LiveTrackingPage: React.FC<LiveTrackingPageProps> = ({ onOpenTripHi
   const toggleFullscreen = () => {
     if (!rootRef.current) return;
     if (!document.fullscreenElement) {
-      void rootRef.current.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => {});
+      void rootRef.current
+        .requestFullscreen()
+        .then(() => setIsFullscreen(true))
+        .catch(() => {});
     } else {
-      void document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => {});
+      void document
+        .exitFullscreen()
+        .then(() => setIsFullscreen(false))
+        .catch(() => {});
     }
   };
 
@@ -185,7 +191,11 @@ export const LiveTrackingPage: React.FC<LiveTrackingPageProps> = ({ onOpenTripHi
             title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen map'}
             aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen map'}
           >
-            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            {isFullscreen ? (
+              <Minimize2 className="w-3.5 h-3.5" />
+            ) : (
+              <Maximize2 className="w-3.5 h-3.5" />
+            )}
           </button>
         </div>
 
@@ -199,28 +209,52 @@ export const LiveTrackingPage: React.FC<LiveTrackingPageProps> = ({ onOpenTripHi
               type="button"
               onClick={() => setDarkTiles((v) => !v)}
               aria-pressed={darkTiles}
-              title={darkTiles ? 'Switch to light OpenStreetMap tiles' : 'Switch to dark control-room map tiles'}
+              title={
+                darkTiles
+                  ? 'Switch to light OpenStreetMap tiles'
+                  : 'Switch to dark control-room map tiles'
+              }
               className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-slate-200 hover:border-sky-500/60 hover:text-sky-300"
             >
-              {darkTiles ? <Moon className="w-3.5 h-3.5 text-sky-400" /> : <Sun className="w-3.5 h-3.5 text-amber-400" />}
+              {darkTiles ? (
+                <Moon className="w-3.5 h-3.5 text-sky-400" />
+              ) : (
+                <Sun className="w-3.5 h-3.5 text-amber-400" />
+              )}
               {darkTiles ? 'Dark' : 'OSM'}
             </button>
           </div>
           <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
             <label className="flex items-center gap-2 cursor-pointer text-slate-200">
-              <input type="checkbox" checked={showBuses} onChange={(e) => setShowBuses(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={showBuses}
+                onChange={(e) => setShowBuses(e.target.checked)}
+              />
               Live Buses
             </label>
             <label className="flex items-center gap-2 cursor-pointer text-slate-200">
-              <input type="checkbox" checked={showHeatmap} onChange={(e) => setShowHeatmap(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={showHeatmap}
+                onChange={(e) => setShowHeatmap(e.target.checked)}
+              />
               H3 Heatmap
             </label>
             <label className="flex items-center gap-2 cursor-pointer text-slate-200">
-              <input type="checkbox" checked={showRoutes} onChange={(e) => setShowRoutes(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={showRoutes}
+                onChange={(e) => setShowRoutes(e.target.checked)}
+              />
               Corridors
             </label>
             <label className="flex items-center gap-2 cursor-pointer text-slate-200">
-              <input type="checkbox" checked={showStops} onChange={(e) => setShowStops(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={showStops}
+                onChange={(e) => setShowStops(e.target.checked)}
+              />
               Stops
             </label>
           </div>
@@ -235,20 +269,31 @@ export const LiveTrackingPage: React.FC<LiveTrackingPageProps> = ({ onOpenTripHi
             </div>
             <div className="flex items-center gap-2 text-slate-300">
               <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-sm bg-[#0EA5E9]/70 border border-[#38BDF8]" /> 1
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#0EA5E9]/70 border border-[#38BDF8]" />{' '}
+                1
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-sm bg-[#F59E0B]/75 border border-[#FBBF24]" /> 2
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#F59E0B]/75 border border-[#FBBF24]" />{' '}
+                2
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-sm bg-[#F43F5E]/80 border border-[#FB7185]" /> 3+ buses
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#F43F5E]/80 border border-[#FB7185]" />{' '}
+                3+ buses
               </span>
             </div>
             <div className="flex items-center gap-2.5 text-slate-400 pt-0.5">
-              <span><span className="text-emerald-400">●</span> Online</span>
-              <span><span className="text-amber-400">●</span> SPD</span>
-              <span><span className="text-rose-400">●</span> DEV</span>
-              <span><span className="text-slate-400">●</span> Offline</span>
+              <span>
+                <span className="text-emerald-400">●</span> Online
+              </span>
+              <span>
+                <span className="text-amber-400">●</span> SPD
+              </span>
+              <span>
+                <span className="text-rose-400">●</span> DEV
+              </span>
+              <span>
+                <span className="text-slate-400">●</span> Offline
+              </span>
             </div>
           </div>
         </div>
@@ -271,7 +316,8 @@ export const LiveTrackingPage: React.FC<LiveTrackingPageProps> = ({ onOpenTripHi
         <div className="p-3 border-b border-slate-800">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
             <span className="flex items-center gap-1.5">
-              <AlertTriangle className="w-3.5 h-3.5 text-amber-400" /> Active Incidents ({openAlerts.length})
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-400" /> Active Incidents (
+              {openAlerts.length})
             </span>
           </div>
           <div className="mt-2 space-y-1.5 max-h-48 overflow-y-auto">
@@ -299,7 +345,9 @@ export const LiveTrackingPage: React.FC<LiveTrackingPageProps> = ({ onOpenTripHi
                       )}
                       <span
                         className={
-                          a.severity === 'CRITICAL' ? 'text-red-400 font-mono' : 'text-amber-400 font-mono'
+                          a.severity === 'CRITICAL'
+                            ? 'text-red-400 font-mono'
+                            : 'text-amber-400 font-mono'
                         }
                       >
                         {a.type}

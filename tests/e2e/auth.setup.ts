@@ -34,5 +34,9 @@ setup('authenticate seeded RBAC roles once and store auth state', async ({ playw
     await reqCtx.dispose();
   }
 
-  await fs.writeFile(path.join(authDir, 'sessions.json'), JSON.stringify(sessions, null, 2), 'utf8');
+  await fs.writeFile(
+    path.join(authDir, 'sessions.json'),
+    JSON.stringify(sessions, null, 2),
+    'utf8',
+  );
 });

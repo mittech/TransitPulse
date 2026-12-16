@@ -20,7 +20,9 @@ test.describe('API Auth, Refresh Rotation & Boundaries @regression', () => {
     await req.dispose();
   });
 
-  test('rejects invalid credentials and password boundary lengths @negative', async ({ playwright }) => {
+  test('rejects invalid credentials and password boundary lengths @negative', async ({
+    playwright,
+  }) => {
     const req = await playwright.request.newContext({ baseURL: API_URL });
 
     const badPass = await req.post('/api/v1/auth/login', {

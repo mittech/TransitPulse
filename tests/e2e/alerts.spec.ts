@@ -14,25 +14,39 @@ test.describe('Alerts Triage, Grouping & Lifecycle @realtime', () => {
 
     const suffix = `${Date.now().toString().slice(-6)}`;
     const fleetNumber = `E2E-ALT-${suffix}`;
-    const routes = ((await (await api.get('/api/v1/routes')).json()) as {
-      data: Array<{ id: string; code: string; stops: Array<{ latitude: number; longitude: number }> }>;
-    }).data;
+    const routes = (
+      (await (await api.get('/api/v1/routes')).json()) as {
+        data: Array<{
+          id: string;
+          code: string;
+          stops: Array<{ latitude: number; longitude: number }>;
+        }>;
+      }
+    ).data;
     const tp101 = routes.find((r) => r.code === 'TP-101')!;
     const stop = tp101.stops[0];
 
-    const busId = ((await (await api.post('/api/v1/buses', {
-      data: {
-        fleetNumber,
-        registrationPlate: `E2EA${suffix}`,
-        model: 'Alert E2E Bus',
-        capacity: 40,
-        assignedRouteId: tp101.id,
-      },
-    })).json()) as { data: { id: string } }).data.id;
+    const busId = (
+      (await (
+        await api.post('/api/v1/buses', {
+          data: {
+            fleetNumber,
+            registrationPlate: `E2EA${suffix}`,
+            model: 'Alert E2E Bus',
+            capacity: 40,
+            assignedRouteId: tp101.id,
+          },
+        })
+      ).json()) as { data: { id: string } }
+    ).data.id;
 
-    const devData = ((await (await api.post('/api/v1/devices', {
-      data: { deviceUid: `E2E-ADEV-${suffix}`, busId },
-    })).json()) as { data: { id: string; deviceUid: string; apiKey: string } }).data;
+    const devData = (
+      (await (
+        await api.post('/api/v1/devices', {
+          data: { deviceUid: `E2E-ADEV-${suffix}`, busId },
+        })
+      ).json()) as { data: { id: string; deviceUid: string; apiKey: string } }
+    ).data;
 
     try {
       const alertsPage = new AlertsPage(operatorPage);
@@ -78,7 +92,9 @@ test.describe('Alerts Triage, Grouping & Lifecycle @realtime', () => {
       await expect(row).toBeVisible();
       await expect(row).toContainText('RESOLVED');
     } finally {
-      await api.patch(`/api/v1/devices/${devData.id}`, { data: { status: 'REVOKED', busId: null } });
+      await api.patch(`/api/v1/devices/${devData.id}`, {
+        data: { status: 'REVOKED', busId: null },
+      });
       await api.delete(`/api/v1/buses/${busId}`);
       await api.dispose();
     }

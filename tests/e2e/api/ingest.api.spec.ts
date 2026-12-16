@@ -13,7 +13,11 @@ test.describe('API Telemetry Ingestion, Dedup & Validation @regression', () => {
     const uidSuffix = `${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     const routesRes = await api.get('/api/v1/routes');
     const routesJson = (await routesRes.json()) as {
-      data: Array<{ id: string; code: string; stops: Array<{ latitude: number; longitude: number }> }>;
+      data: Array<{
+        id: string;
+        code: string;
+        stops: Array<{ latitude: number; longitude: number }>;
+      }>;
     };
     const route = routesJson.data.find((r) => r.code === 'TP-101')!;
     const stop = route.stops[0];
@@ -34,7 +38,9 @@ test.describe('API Telemetry Ingestion, Dedup & Validation @regression', () => {
       data: { deviceUid: `E2E-DEV-${uidSuffix}`, busId },
     });
     expect(devRes.status()).toBe(201);
-    const devData = ((await devRes.json()) as { data: { id: string; deviceUid: string; apiKey: string } }).data;
+    const devData = (
+      (await devRes.json()) as { data: { id: string; deviceUid: string; apiKey: string } }
+    ).data;
 
     try {
       const devClient = await playwright.request.newContext({ baseURL: API_URL });
@@ -73,7 +79,9 @@ test.describe('API Telemetry Ingestion, Dedup & Validation @regression', () => {
         data: validPayload,
       });
       expect(dup.status()).toBe(200);
-      expect(((await dup.json()) as { data: { status: string } }).data.status).toBe('duplicate_ignored');
+      expect(((await dup.json()) as { data: { status: string } }).data.status).toBe(
+        'duplicate_ignored',
+      );
 
       // Out-of-order timestamp -> 202 out_of_order_archived
       const ooo = await devClient.post('/api/v1/telemetry/ingest', {
@@ -81,7 +89,9 @@ test.describe('API Telemetry Ingestion, Dedup & Validation @regression', () => {
         data: { ...validPayload, seq: 2, recordedAt: new Date(baseTime - 5000).toISOString() },
       });
       expect(ooo.status()).toBe(202);
-      expect(((await ooo.json()) as { data: { status: string } }).data.status).toBe('out_of_order_archived');
+      expect(((await ooo.json()) as { data: { status: string } }).data.status).toBe(
+        'out_of_order_archived',
+      );
 
       // Future timestamp > 30s -> 400
       const future = await devClient.post('/api/v1/telemetry/ingest', {
@@ -93,7 +103,11 @@ test.describe('API Telemetry Ingestion, Dedup & Validation @regression', () => {
       // Older than 30 days -> 400
       const stale = await devClient.post('/api/v1/telemetry/ingest', {
         headers: { 'X-Device-Id': devData.deviceUid, 'X-Device-Key': devData.apiKey },
-        data: { ...validPayload, seq: 4, recordedAt: new Date(Date.now() - 32 * 86_400_000).toISOString() },
+        data: {
+          ...validPayload,
+          seq: 4,
+          recordedAt: new Date(Date.now() - 32 * 86_400_000).toISOString(),
+        },
       });
       expect(stale.status()).toBe(400);
 
@@ -119,7 +133,9 @@ test.describe('API Telemetry Ingestion, Dedup & Validation @regression', () => {
 
       await devClient.dispose();
     } finally {
-      await api.patch(`/api/v1/devices/${devData.id}`, { data: { status: 'REVOKED', busId: null } });
+      await api.patch(`/api/v1/devices/${devData.id}`, {
+        data: { status: 'REVOKED', busId: null },
+      });
       await api.delete(`/api/v1/buses/${busId}`);
       await api.dispose();
     }

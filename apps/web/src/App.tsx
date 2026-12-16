@@ -193,7 +193,9 @@ const ControlRoomShell: React.FC = () => {
             title="Force resync snapshots"
             aria-label="Force resync snapshots"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingSnapshots ? 'animate-spin text-sky-400' : ''}`} />
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${loadingSnapshots ? 'animate-spin text-sky-400' : ''}`}
+            />
           </button>
 
           <span
@@ -210,7 +212,8 @@ const ControlRoomShell: React.FC = () => {
           </span>
 
           <span className="hidden sm:inline text-slate-300 tabular-nums text-[11px]">
-            <span className="text-emerald-400 font-semibold">{onlineCount}</span>/{buses.length} ONLINE
+            <span className="text-emerald-400 font-semibold">{onlineCount}</span>/{buses.length}{' '}
+            ONLINE
           </span>
 
           <button

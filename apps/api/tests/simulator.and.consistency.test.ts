@@ -1,7 +1,11 @@
 import request from 'supertest';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { AHMEDABAD_SYNTHETIC_ROUTES } from '@transitpulse/shared';
-import { advanceBusAlongRoute, interpolateOnRoute, type BusSimState } from '../../simulator/src/runner.js';
+import {
+  advanceBusAlongRoute,
+  interpolateOnRoute,
+  type BusSimState,
+} from '../../simulator/src/runner.js';
 import { loginAs, setupTestEnv, type TestEnv } from './helpers/test-harness.js';
 
 describe('Simulator Boundary, Offline Recovery & Cross-Endpoint Connectivity Consistency', () => {
@@ -83,7 +87,9 @@ describe('Simulator Boundary, Offline Recovery & Cross-Endpoint Connectivity Con
       request(env.ctx.app).get('/api/v1/heatmap/live').set(auth).expect(200),
     ]);
 
-    const liveOnline = liveRes.body.data.filter((b: { status: string }) => b.status === 'ONLINE').length;
+    const liveOnline = liveRes.body.data.filter(
+      (b: { status: string }) => b.status === 'ONLINE',
+    ).length;
     const overviewOnline = ovRes.body.data.onlineBuses;
     const busesOnline = busesRes.body.data.filter(
       (b: { connectivityStatus: string }) => b.connectivityStatus === 'ONLINE',
@@ -131,7 +137,9 @@ describe('Simulator Boundary, Offline Recovery & Cross-Endpoint Connectivity Con
       request(env.ctx.app).get('/api/v1/tracking/live').set(auth).expect(200),
       request(env.ctx.app).get('/api/v1/heatmap/live').set(auth).expect(200),
     ]);
-    const liveCount = afterLive.body.data.filter((b: { status: string }) => b.status === 'ONLINE').length;
+    const liveCount = afterLive.body.data.filter(
+      (b: { status: string }) => b.status === 'ONLINE',
+    ).length;
     const heatSum = afterHeat.body.data.cells.reduce(
       (sum: number, c: { busCount: number }) => sum + c.busCount,
       0,

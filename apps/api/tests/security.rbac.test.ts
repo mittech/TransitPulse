@@ -46,7 +46,12 @@ describe('Security, RBAC Matrix, Refresh Rotation & Device Key Revocation', () =
     await request(env.ctx.app)
       .post('/api/v1/buses')
       .set('Authorization', `Bearer ${op.accessToken}`)
-      .send({ fleetNumber: 'BUS-OP-99', registrationPlate: 'GJ-01-SIM-9999', model: 'Sim', capacity: 45 })
+      .send({
+        fleetNumber: 'BUS-OP-99',
+        registrationPlate: 'GJ-01-SIM-9999',
+        model: 'Sim',
+        capacity: 45,
+      })
       .expect(201);
 
     await request(env.ctx.app)
@@ -151,7 +156,9 @@ describe('Security, RBAC Matrix, Refresh Rotation & Device Key Revocation', () =
       .set('Authorization', `Bearer ${admin.accessToken}`)
       .expect(200);
 
-    const target = devicesRes.body.data.find((d: { deviceUid: string }) => d.deviceUid === dev.deviceUid);
+    const target = devicesRes.body.data.find(
+      (d: { deviceUid: string }) => d.deviceUid === dev.deviceUid,
+    );
 
     // Warm auth cache with valid ping
     await request(env.ctx.app)
@@ -209,7 +216,11 @@ describe('Security, RBAC Matrix, Refresh Rotation & Device Key Revocation', () =
   it('pins JWT algorithm to HS256 and enforces IP login rate limit with trust proxy', async () => {
     const appEnv = getEnv();
     const hs512Token = jwt.sign(
-      { sub: '00000000-0000-0000-0000-000000000001', email: 'admin@transitpulse.local', role: 'ADMIN' },
+      {
+        sub: '00000000-0000-0000-0000-000000000001',
+        email: 'admin@transitpulse.local',
+        role: 'ADMIN',
+      },
       appEnv.JWT_ACCESS_SECRET,
       { algorithm: 'HS512', expiresIn: '5m' },
     );

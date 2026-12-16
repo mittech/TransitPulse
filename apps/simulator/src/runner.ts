@@ -105,8 +105,7 @@ export function advanceBusAlongRoute(bus: BusSimState, speedKmh: number, interva
     const idx = Math.min(segCount - 1, Math.max(0, Math.floor(bus.progress)));
     const segLen = Math.max(50, haversineMeters(bus.waypoints[idx], bus.waypoints[idx + 1]));
     const fracInSeg = bus.progress - idx;
-    const distToEndOfSeg =
-      bus.direction === 1 ? (1 - fracInSeg) * segLen : fracInSeg * segLen;
+    const distToEndOfSeg = bus.direction === 1 ? (1 - fracInSeg) * segLen : fracInSeg * segLen;
 
     if (remainingMeters <= distToEndOfSeg || distToEndOfSeg <= 0.5) {
       bus.progress += bus.direction * (remainingMeters / segLen);
@@ -236,12 +235,11 @@ async function main() {
   const parsed = JSON.parse(raw) as { devices: DeviceCredential[] };
   const savedState = await loadState(statePath);
 
-  const routeWaypointsMap = new Map(
-    AHMEDABAD_SYNTHETIC_ROUTES.map((r) => [r.code, r.waypoints]),
-  );
+  const routeWaypointsMap = new Map(AHMEDABAD_SYNTHETIC_ROUTES.map((r) => [r.code, r.waypoints]));
 
   const buses: BusSimState[] = parsed.devices.map((cred, i) => {
-    const waypoints = routeWaypointsMap.get(cred.routeCode) ?? AHMEDABAD_SYNTHETIC_ROUTES[0].waypoints;
+    const waypoints =
+      routeWaypointsMap.get(cred.routeCode) ?? AHMEDABAD_SYNTHETIC_ROUTES[0].waypoints;
     const totalSegs = waypoints.length - 1;
     const slotOnRoute = Math.floor(i / AHMEDABAD_SYNTHETIC_ROUTES.length);
     const defaultProgress = ((slotOnRoute + 0.15) / 4) * totalSegs;
@@ -291,7 +289,9 @@ async function main() {
         if (enableFaults) {
           if (bus.cred.fleetNumber === 'BUS-TP-019' && globalTick % 18 === 6) {
             bus.offlineTicksRemaining = 5; // 25s blackout (>20s TTL) to demonstrate offline & recovery
-            console.log(`[Fault Injection] ${bus.cred.fleetNumber} simulating 25s signal drop (5 ticks skipped)`);
+            console.log(
+              `[Fault Injection] ${bus.cred.fleetNumber} simulating 25s signal drop (5 ticks skipped)`,
+            );
           }
           if (bus.cred.fleetNumber === 'BUS-TP-007' && globalTick % 14 === 4) {
             bus.deviateTicksRemaining = 4; // 20s detour ~290m off route, then returns for auto-recovery
@@ -303,7 +303,9 @@ async function main() {
           bus.offlineTicksRemaining--;
           metrics.skippedOffline++;
           if (bus.offlineTicksRemaining === 0) {
-            console.log(`[Fault Injection] ${bus.cred.fleetNumber} signal drop window ending next tick`);
+            console.log(
+              `[Fault Injection] ${bus.cred.fleetNumber} signal drop window ending next tick`,
+            );
           }
           return;
         }
@@ -313,14 +315,16 @@ async function main() {
 
         if (enableFaults && bus.cred.fleetNumber === 'BUS-TP-003' && globalTick % 10 === 3) {
           currentSpeed = 82; // Overspeed burst, returns to normal next tick
-          console.log(`[Fault Injection] ${bus.cred.fleetNumber} simulating overspeed (${currentSpeed} km/h)`);
+          console.log(
+            `[Fault Injection] ${bus.cred.fleetNumber} simulating overspeed (${currentSpeed} km/h)`,
+          );
         }
 
         advanceBusAlongRoute(bus, currentSpeed, intervalMs);
 
         const pos = interpolateOnRoute(bus.waypoints, bus.progress, bus.direction);
         let lat = pos.lat + (Math.random() - 0.5) * 0.00004;
-        let lng = pos.lng + (Math.random() - 0.5) * 0.00004;
+        const lng = pos.lng + (Math.random() - 0.5) * 0.00004;
 
         if (bus.deviateTicksRemaining > 0) {
           bus.deviateTicksRemaining--;

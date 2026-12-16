@@ -40,7 +40,9 @@ export function getEnv(): AppEnv {
   if (cachedEnv) return cachedEnv;
   const parsed = EnvSchema.safeParse(process.env);
   if (!parsed.success) {
-    throw new Error(`Invalid environment configuration: ${JSON.stringify(parsed.error.flatten().fieldErrors)}`);
+    throw new Error(
+      `Invalid environment configuration: ${JSON.stringify(parsed.error.flatten().fieldErrors)}`,
+    );
   }
   cachedEnv = parsed.data;
   return cachedEnv;

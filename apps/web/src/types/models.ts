@@ -86,7 +86,12 @@ export interface BusItem {
   lastH3Index: string | null;
   isSimulated: boolean;
   assignedRoute: { id: string; code: string; name: string; colorHex: string } | null;
-  device: { id: string; deviceUid: string; status: DeviceStatus; lastHeartbeatAt: string | null } | null;
+  device: {
+    id: string;
+    deviceUid: string;
+    status: DeviceStatus;
+    lastHeartbeatAt: string | null;
+  } | null;
 }
 
 export interface DeviceItem {
@@ -98,7 +103,12 @@ export interface DeviceItem {
   status: DeviceStatus;
   lastHeartbeatAt: string | null;
   isSimulated: boolean;
-  bus: { id: string; fleetNumber: string; registrationPlate: string; connectivityStatus: ConnectivityStatus } | null;
+  bus: {
+    id: string;
+    fleetNumber: string;
+    registrationPlate: string;
+    connectivityStatus: ConnectivityStatus;
+  } | null;
 }
 
 export interface TripItem {

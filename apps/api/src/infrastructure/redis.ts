@@ -8,7 +8,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export interface LuaScriptRunner {
   /** Returns [-1, ...] if stale/out-of-order; otherwise [transitionedOnline, hexChanged, prevHex, prevCount, newHex, newCount]. */
-  updateBusLiveAndH3(keys: string[], args: (string | number)[]): Promise<[number, number, string, number, string, number]>;
+  updateBusLiveAndH3(
+    keys: string[],
+    args: (string | number)[],
+  ): Promise<[number, number, string, number, string, number]>;
   markBusOffline(keys: string[], args: (string | number)[]): Promise<[number, string, number]>;
 }
 
@@ -58,14 +61,13 @@ export function createLuaScriptRunner(redis: Redis): LuaScriptRunner {
     path.join(__dirname, 'lua/update_bus_live_and_h3.lua'),
     'utf8',
   );
-  const offlineScript = fs.readFileSync(
-    path.join(__dirname, 'lua/mark_bus_offline.lua'),
-    'utf8',
-  );
+  const offlineScript = fs.readFileSync(path.join(__dirname, 'lua/mark_bus_offline.lua'), 'utf8');
 
   // Register custom ioredis commands so EVALSHA is managed automatically with NOSCRIPT fallback
   const client = redis as Redis & {
-    tpUpdateBusLiveAndH3?: (...args: (string | number)[]) => Promise<[number, number, string, number, string, number]>;
+    tpUpdateBusLiveAndH3?: (
+      ...args: (string | number)[]
+    ) => Promise<[number, number, string, number, string, number]>;
     tpMarkBusOffline?: (...args: (string | number)[]) => Promise<[number, string, number]>;
   };
 

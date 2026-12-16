@@ -10,7 +10,9 @@ export class AuditLogsPage extends BaseShellPage {
     super(page);
     this.heading = page.getByRole('heading', { name: /Security & Mutation Audit Logs/i });
     this.actionInput = page.getByPlaceholder(/Filter action/i);
-    this.resourceSelect = page.locator('select', { has: page.locator('option[value="gps_device"]') });
+    this.resourceSelect = page.locator('select', {
+      has: page.locator('option[value="gps_device"]'),
+    });
   }
 
   async open(): Promise<void> {

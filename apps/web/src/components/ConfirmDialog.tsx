@@ -34,9 +34,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       <div className="w-full max-w-md rounded-xl border border-slate-700 bg-[#0E1525] p-5 space-y-4 text-xs">
         <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
           <AlertTriangle
-            className={`w-5 h-5 shrink-0 ${
-              tone === 'danger' ? 'text-red-400' : 'text-amber-400'
-            }`}
+            className={`w-5 h-5 shrink-0 ${tone === 'danger' ? 'text-red-400' : 'text-amber-400'}`}
           />
           <span id="confirm-dialog-title">{title}</span>
         </div>
@@ -55,9 +53,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             disabled={busy}
             onClick={onConfirm}
             className={`px-3.5 py-1.5 rounded-lg font-medium text-white disabled:opacity-50 ${
-              tone === 'danger'
-                ? 'bg-red-600 hover:bg-red-500'
-                : 'bg-amber-600 hover:bg-amber-500'
+              tone === 'danger' ? 'bg-red-600 hover:bg-red-500' : 'bg-amber-600 hover:bg-amber-500'
             }`}
           >
             {busy ? 'Processing...' : confirmLabel}

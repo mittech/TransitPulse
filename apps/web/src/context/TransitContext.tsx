@@ -1,4 +1,12 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { io, type Socket } from 'socket.io-client';
 import {
   SOCKET_EVENTS,
@@ -68,14 +76,16 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setLoadingSnapshots(true);
     setSyncError(null);
     try {
-      const [liveRes, routesRes, heatRes, alertsRes, overviewRes, analyticsRes] = await Promise.all([
-        apiFetch<{ data: LiveBusState[] }>('/api/v1/tracking/live'),
-        apiFetch<{ data: RouteItem[] }>('/api/v1/routes'),
-        apiFetch<{ data: HeatmapSnapshot }>('/api/v1/heatmap/live'),
-        apiFetch<{ data: AlertItem[] }>('/api/v1/alerts?limit=60'),
-        apiFetch<{ data: OverviewSummary }>('/api/v1/tracking/overview'),
-        apiFetch<{ data: AnalyticsResponse }>('/api/v1/tracking/analytics?minutes=60'),
-      ]);
+      const [liveRes, routesRes, heatRes, alertsRes, overviewRes, analyticsRes] = await Promise.all(
+        [
+          apiFetch<{ data: LiveBusState[] }>('/api/v1/tracking/live'),
+          apiFetch<{ data: RouteItem[] }>('/api/v1/routes'),
+          apiFetch<{ data: HeatmapSnapshot }>('/api/v1/heatmap/live'),
+          apiFetch<{ data: AlertItem[] }>('/api/v1/alerts?limit=60'),
+          apiFetch<{ data: OverviewSummary }>('/api/v1/tracking/overview'),
+          apiFetch<{ data: AnalyticsResponse }>('/api/v1/tracking/analytics?minutes=60'),
+        ],
+      );
 
       // Ignore stale out-of-order REST snapshots
       if (reqSeq !== snapshotSeqRef.current) return;
@@ -275,7 +285,9 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
                   status: evt.status,
                   ...(evt.severity ? { severity: evt.severity } : {}),
                   ...(evt.measuredValue !== undefined ? { measuredValue: evt.measuredValue } : {}),
-                  ...(evt.occurrenceCount !== undefined ? { occurrenceCount: evt.occurrenceCount } : {}),
+                  ...(evt.occurrenceCount !== undefined
+                    ? { occurrenceCount: evt.occurrenceCount }
+                    : {}),
                   ...(evt.lastSeenAt ? { lastSeenAt: evt.lastSeenAt } : {}),
                   ...(evt.message ? { message: evt.message } : {}),
                   ...(evt.autoResolved !== undefined ? { autoResolved: evt.autoResolved } : {}),

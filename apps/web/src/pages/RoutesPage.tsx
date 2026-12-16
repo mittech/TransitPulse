@@ -97,13 +97,19 @@ export const RoutesPage: React.FC = () => {
             >
               <div className="flex items-center justify-between">
                 <span className="font-mono text-xs font-semibold text-slate-100 flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: r.colorHex }} />
+                  <span
+                    className="w-2.5 h-2.5 rounded-full"
+                    style={{ backgroundColor: r.colorHex }}
+                  />
                   {r.code}
                 </span>
                 <span className="font-mono text-[11px] tabular-nums">
                   <span className="text-emerald-400">{r.onlineBusCount}</span>
                   <span className="text-slate-400">/{r.busCount} online</span>
-                  <span className="text-slate-400"> · {(r.distanceMeters / 1000).toFixed(1)} km</span>
+                  <span className="text-slate-400">
+                    {' '}
+                    · {(r.distanceMeters / 1000).toFixed(1)} km
+                  </span>
                 </span>
               </div>
               <div className="text-xs text-slate-300 mt-1">{r.name}</div>
@@ -163,7 +169,10 @@ export const RoutesPage: React.FC = () => {
                 >
                   <div className="grid grid-cols-3 gap-2 items-end">
                     <div>
-                      <label htmlFor="route-max-speed" className="block text-[10px] text-slate-400 mb-1">
+                      <label
+                        htmlFor="route-max-speed"
+                        className="block text-[10px] text-slate-400 mb-1"
+                      >
                         Max Speed (km/h)
                       </label>
                       <input
@@ -178,7 +187,10 @@ export const RoutesPage: React.FC = () => {
                       />
                     </div>
                     <div>
-                      <label htmlFor="route-dev-meters" className="block text-[10px] text-slate-400 mb-1">
+                      <label
+                        htmlFor="route-dev-meters"
+                        className="block text-[10px] text-slate-400 mb-1"
+                      >
                         Deviation (m)
                       </label>
                       <input

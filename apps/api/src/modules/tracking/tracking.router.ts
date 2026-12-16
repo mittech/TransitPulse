@@ -97,7 +97,9 @@ export function createTrackingRouter(
       const bus = await prisma.bus.findUnique({
         where: { id: req.params.busId },
         include: {
-          assignedRoute: { select: { id: true, code: true, name: true, colorHex: true, maxSpeedKmh: true } },
+          assignedRoute: {
+            select: { id: true, code: true, name: true, colorHex: true, maxSpeedKmh: true },
+          },
           device: { select: { id: true, deviceUid: true, status: true, lastHeartbeatAt: true } },
           trips: {
             orderBy: { startedAt: 'desc' },

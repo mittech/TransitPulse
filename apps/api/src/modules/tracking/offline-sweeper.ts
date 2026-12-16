@@ -99,7 +99,10 @@ export class OfflineSweeper {
     }
 
     if (transitionedOffline.length > 0) {
-      logger.info({ count: transitionedOffline.length, busIds: transitionedOffline }, 'Buses marked offline');
+      logger.info(
+        { count: transitionedOffline.length, busIds: transitionedOffline },
+        'Buses marked offline',
+      );
     }
 
     return transitionedOffline;

@@ -134,7 +134,13 @@ export function createFleetRouter(
             select: { id: true, code: true, name: true, colorHex: true, maxSpeedKmh: true },
           },
           device: {
-            select: { id: true, deviceUid: true, apiKeyPrefix: true, status: true, lastHeartbeatAt: true },
+            select: {
+              id: true,
+              deviceUid: true,
+              apiKeyPrefix: true,
+              status: true,
+              lastHeartbeatAt: true,
+            },
           },
         },
       });
@@ -168,7 +174,9 @@ export function createFleetRouter(
         await auditService.recordFromRequest(req, 'BUS_CREATED', 'bus', created.id, {
           fleetNumber: created.fleetNumber,
         });
-        res.status(201).json({ data: created, meta: { requestId: req.requestId, simulated: true } });
+        res
+          .status(201)
+          .json({ data: created, meta: { requestId: req.requestId, simulated: true } });
       } catch (err) {
         next(err);
       }

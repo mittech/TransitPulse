@@ -251,7 +251,9 @@ export const AlertsPage: React.FC = () => {
                 items.map((a) => (
                   <tr key={a.id} className="hover:bg-slate-800/30">
                     <td className="px-4 py-2.5 font-mono text-[11px] text-slate-400 tabular-nums whitespace-nowrap">
-                      <div>{new Date(a.firstSeenAt || a.createdAt).toLocaleTimeString('en-IN')}</div>
+                      <div>
+                        {new Date(a.firstSeenAt || a.createdAt).toLocaleTimeString('en-IN')}
+                      </div>
                       <div className="text-slate-400">
                         → {new Date(a.lastSeenAt || a.createdAt).toLocaleTimeString('en-IN')}
                       </div>
@@ -275,8 +277,7 @@ export const AlertsPage: React.FC = () => {
                       ×{a.occurrenceCount ?? 1}
                     </td>
                     <td className="px-4 py-2.5 font-mono text-slate-300 tabular-nums">
-                      {a.measuredValue} / {a.thresholdValue}{' '}
-                      {a.type === 'OVERSPEED' ? 'km/h' : 'm'}
+                      {a.measuredValue} / {a.thresholdValue} {a.type === 'OVERSPEED' ? 'km/h' : 'm'}
                     </td>
                     <td className="px-4 py-2.5 text-slate-300 max-w-xs">{a.message}</td>
                     <td className="px-4 py-2.5 font-mono">
@@ -374,7 +375,10 @@ export const AlertsPage: React.FC = () => {
               >
                 Cancel
               </button>
-              <button type="submit" className="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-medium">
+              <button
+                type="submit"
+                className="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-medium"
+              >
                 Confirm Resolution
               </button>
             </div>

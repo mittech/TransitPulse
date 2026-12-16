@@ -5,7 +5,10 @@ import dotenv from 'dotenv';
 import { PrismaClient } from '@prisma/client';
 import { Redis } from 'ioredis';
 import { createApp, type AppContext } from '../../src/app.js';
-import { createNoopRealtimePublisher, type RealtimePublisher } from '../../src/infrastructure/realtime.js';
+import {
+  createNoopRealtimePublisher,
+  type RealtimePublisher,
+} from '../../src/infrastructure/realtime.js';
 import { runSeed } from '../../prisma/seed.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -80,10 +83,7 @@ export async function loginAs(
   password: string,
 ): Promise<{ accessToken: string; refreshToken: string; cookies: string[] }> {
   const { default: request } = await import('supertest');
-  const res = await request(app)
-    .post('/api/v1/auth/login')
-    .send({ email, password })
-    .expect(200);
+  const res = await request(app).post('/api/v1/auth/login').send({ email, password }).expect(200);
   const rawSetCookie = res.headers['set-cookie'];
   const cookies = Array.isArray(rawSetCookie) ? rawSetCookie : rawSetCookie ? [rawSetCookie] : [];
   const refreshCookie = cookies.find((c) => c.startsWith('tp_refresh_token='));

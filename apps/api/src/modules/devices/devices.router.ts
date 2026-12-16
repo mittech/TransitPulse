@@ -53,7 +53,12 @@ export function createDevicesRouter(
           createdAt: true,
           updatedAt: true,
           bus: {
-            select: { id: true, fleetNumber: true, registrationPlate: true, connectivityStatus: true },
+            select: {
+              id: true,
+              fleetNumber: true,
+              registrationPlate: true,
+              connectivityStatus: true,
+            },
           },
         },
       });
@@ -140,7 +145,13 @@ export function createDevicesRouter(
         });
 
         await redis.del(keys.deviceAuth(updated.deviceUid));
-        await auditService.recordFromRequest(req, 'DEVICE_UPDATED', 'gps_device', updated.id, req.body);
+        await auditService.recordFromRequest(
+          req,
+          'DEVICE_UPDATED',
+          'gps_device',
+          updated.id,
+          req.body,
+        );
 
         res.json({ data: updated, meta: { requestId: req.requestId, simulated: true } });
       } catch (err) {
