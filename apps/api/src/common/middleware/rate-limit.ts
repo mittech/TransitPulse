@@ -5,8 +5,10 @@ import type { Request } from 'express';
 
 export interface RateLimiters {
   authLoginLimiter: ReturnType<typeof rateLimit>;
+  authLoginIpLimiter: ReturnType<typeof rateLimit>;
   authRefreshLimiter: ReturnType<typeof rateLimit>;
   ingestLimiter: ReturnType<typeof rateLimit>;
+  ingestDeviceLimiter: ReturnType<typeof rateLimit>;
   apiGeneralLimiter: ReturnType<typeof rateLimit>;
 }
 
@@ -38,6 +40,15 @@ export function createRateLimiters(redis: Redis, prefix = 'tp:rl:'): RateLimiter
       keyGenerator: (req) => `${req.ip}:${String(req.body?.email ?? '').toLowerCase()}`,
       handler,
     }),
+    authLoginIpLimiter: rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 100,
+      standardHeaders: true,
+      legacyHeaders: false,
+      store: makeStore('login-ip'),
+      keyGenerator: (req) => req.ip || 'unknown',
+      handler,
+    }),
     authRefreshLimiter: rateLimit({
       windowMs: 15 * 60 * 1000,
       max: 30,
@@ -49,11 +60,20 @@ export function createRateLimiters(redis: Redis, prefix = 'tp:rl:'): RateLimiter
     }),
     ingestLimiter: rateLimit({
       windowMs: 60 * 1000,
-      max: 120,
+      max: 600,
       standardHeaders: true,
       legacyHeaders: false,
       store: makeStore('ingest'),
-      keyGenerator: (req) => req.header('x-device-id') || req.ip || 'unknown',
+      keyGenerator: (req) => req.ip || 'unknown',
+      handler,
+    }),
+    ingestDeviceLimiter: rateLimit({
+      windowMs: 60 * 1000,
+      max: 120,
+      standardHeaders: true,
+      legacyHeaders: false,
+      store: makeStore('ingest-device'),
+      keyGenerator: (req) => req.device?.deviceId || req.ip || 'unknown',
       handler,
     }),
     apiGeneralLimiter: rateLimit({

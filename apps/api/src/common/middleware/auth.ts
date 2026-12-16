@@ -63,7 +63,9 @@ export function createAuthenticateUserMiddleware(
     }
 
     try {
-      const payload = jwt.verify(token, getEnv().JWT_ACCESS_SECRET) as JwtAccessPayload;
+      const payload = jwt.verify(token, getEnv().JWT_ACCESS_SECRET, {
+        algorithms: ['HS256'],
+      }) as JwtAccessPayload;
       const statusKey = keys.userStatus(payload.sub);
       let cached = await redis.hgetall(statusKey);
 

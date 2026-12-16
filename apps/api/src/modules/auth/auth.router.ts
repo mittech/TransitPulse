@@ -23,6 +23,7 @@ export function createAuthRouter(
   loginLimiter: import('express').RequestHandler,
   refreshLimiter: import('express').RequestHandler,
   authMiddleware: import('express').RequestHandler,
+  loginIpLimiter: import('express').RequestHandler,
 ): Router {
   const router = Router();
   const REFRESH_COOKIE = 'tp_refresh_token';
@@ -40,6 +41,7 @@ export function createAuthRouter(
 
   router.post(
     '/login',
+    loginIpLimiter,
     loginLimiter,
     validate({ body: LoginSchema }),
     async (req, res, next) => {
@@ -53,7 +55,6 @@ export function createAuthRouter(
         res.json({
           data: {
             accessToken: result.accessToken,
-            refreshToken: result.refreshToken,
             user: result.user,
           },
           meta: { requestId: req.requestId },
@@ -79,7 +80,6 @@ export function createAuthRouter(
       res.json({
         data: {
           accessToken: result.accessToken,
-          refreshToken: result.refreshToken,
           user: result.user,
         },
         meta: { requestId: req.requestId },

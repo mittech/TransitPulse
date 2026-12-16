@@ -65,20 +65,23 @@ export const openApiSpec: JsonObject = {
     },
     '/auth/login': {
       post: {
-        summary: 'Authenticate user and obtain JWT access + refresh token',
+        summary: 'Authenticate user, obtain JWT access token, and set httpOnly refresh cookie',
         tags: ['Auth'],
         requestBody: {
           required: true,
           content: { 'application/json': { schema: { $ref: '#/components/schemas/LoginRequest' } } },
         },
-        responses: { '200': { description: 'Authenticated' }, '401': { description: 'Invalid credentials' } },
+        responses: {
+          '200': { description: 'Authenticated (refresh token set in httpOnly tp_refresh_token cookie)' },
+          '401': { description: 'Invalid credentials' },
+        },
       },
     },
     '/auth/refresh': {
       post: {
-        summary: 'Rotate refresh token and issue new access JWT',
+        summary: 'Rotate httpOnly refresh cookie (or non-browser body refreshToken) and issue new access JWT',
         tags: ['Auth'],
-        responses: { '200': { description: 'Rotated' }, '401': { description: 'Invalid or reused token' } },
+        responses: { '200': { description: 'Rotated (new httpOnly tp_refresh_token cookie set)' }, '401': { description: 'Invalid or reused token' } },
       },
     },
     '/auth/logout': {

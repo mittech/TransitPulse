@@ -17,6 +17,7 @@ export function createIngestionRouter(
   trackingService: TrackingService,
   deviceAuthMiddleware: import('express').RequestHandler,
   ingestLimiter: import('express').RequestHandler,
+  ingestDeviceLimiter: import('express').RequestHandler,
 ): Router {
   const router = Router();
 
@@ -24,6 +25,7 @@ export function createIngestionRouter(
     '/ingest',
     ingestLimiter,
     deviceAuthMiddleware,
+    ingestDeviceLimiter,
     validate({ body: TelemetryIngestSchema }),
     async (req, res, next) => {
       try {

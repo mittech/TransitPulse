@@ -14,6 +14,10 @@ export interface AuthContextMeta {
   requestId: string | null;
 }
 
+// Pre-computed scrypt format matching crypto.ts parameters to equalize missing-user login timing
+const DUMMY_PASSWORD_HASH =
+  'scrypt$16384$8$1$00000000000000000000000000000000$' + '0'.repeat(128);
+
 export class AuthService {
   constructor(
     private readonly prisma: PrismaClient,
@@ -32,7 +36,10 @@ export class AuthService {
         jti: crypto.randomUUID(),
       },
       env.JWT_ACCESS_SECRET,
-      { expiresIn: env.JWT_ACCESS_EXPIRES_IN as jwt.SignOptions['expiresIn'] },
+      {
+        algorithm: 'HS256',
+        expiresIn: env.JWT_ACCESS_EXPIRES_IN as jwt.SignOptions['expiresIn'],
+      },
     );
   }
 
@@ -42,7 +49,12 @@ export class AuthService {
       where: { email: normalizedEmail },
     });
 
-    if (!user || !user.isActive || !(await verifyPassword(password, user.passwordHash))) {
+    const passwordValid = await verifyPassword(
+      password,
+      user ? user.passwordHash : DUMMY_PASSWORD_HASH,
+    );
+
+    if (!user || !user.isActive || !passwordValid) {
       await this.auditService.record({
         actorUserId: null,
         actorRole: 'ANONYMOUS',
@@ -118,9 +130,7 @@ export class AuthService {
       throw new UnauthorizedError('Invalid refresh token', 'INVALID_REFRESH_TOKEN');
     }
 
-    // Reuse detection: if token was already revoked, revoke entire family
-    const familyRevoked = await this.redis.exists(this.keys.revokedFamily(existing.familyId));
-    if (existing.revokedAt || familyRevoked) {
+    const handleReuse = async (): Promise<never> => {
       await this.prisma.refreshToken.updateMany({
         where: { familyId: existing.familyId, revokedAt: null },
         data: { revokedAt: new Date() },
@@ -142,6 +152,12 @@ export class AuthService {
         requestId: meta.requestId,
       });
       throw new UnauthorizedError('Refresh token reuse detected; session revoked', 'TOKEN_REUSE_DETECTED');
+    };
+
+    // Reuse detection: if token was already revoked, revoke entire family
+    const familyRevoked = await this.redis.exists(this.keys.revokedFamily(existing.familyId));
+    if (existing.revokedAt || familyRevoked) {
+      await handleReuse();
     }
 
     if (existing.expiresAt.getTime() <= Date.now() || !existing.user.isActive) {
@@ -153,23 +169,31 @@ export class AuthService {
     const nextHash = sha256Hex(nextRawRefresh);
     const nextExpiresAt = new Date(Date.now() + env.JWT_REFRESH_TTL_DAYS * 86400 * 1000);
 
-    await this.prisma.$transaction([
-      this.prisma.refreshToken.update({
-        where: { id: existing.id },
+    const rotated = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.refreshToken.updateMany({
+        where: { id: existing.id, revokedAt: null },
         data: {
           revokedAt: new Date(),
           replacedByTokenHash: nextHash,
         },
-      }),
-      this.prisma.refreshToken.create({
+      });
+      if (updated.count !== 1) {
+        return false;
+      }
+      await tx.refreshToken.create({
         data: {
           userId: existing.userId,
           tokenHash: nextHash,
           familyId: existing.familyId,
           expiresAt: nextExpiresAt,
         },
-      }),
-    ]);
+      });
+      return true;
+    });
+
+    if (!rotated) {
+      await handleReuse();
+    }
 
     const accessToken = this.signAccessToken(existing.user);
 

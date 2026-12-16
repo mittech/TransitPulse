@@ -32,6 +32,7 @@ import { createHeatmapRouter } from './modules/heatmap/heatmap.router.js';
 import { TrackingService } from './modules/tracking/tracking.service.js';
 import { createIngestionRouter, createTrackingRouter } from './modules/tracking/tracking.router.js';
 import { OfflineSweeper } from './modules/tracking/offline-sweeper.js';
+import { TelemetryRetentionJob } from './modules/tracking/retention.js';
 
 export interface AppContext {
   app: express.Express;
@@ -39,6 +40,7 @@ export interface AppContext {
   heatmapService: HeatmapService;
   trackingService: TrackingService;
   offlineSweeper: OfflineSweeper;
+  telemetryRetentionJob: TelemetryRetentionJob;
 }
 
 export function createApp(deps: {
@@ -54,6 +56,14 @@ export function createApp(deps: {
   const lua = createLuaScriptRunner(deps.redis);
 
   app.disable('x-powered-by');
+  const trustProxyRaw = env.TRUST_PROXY.trim().toLowerCase();
+  if (trustProxyRaw === 'true') {
+    app.set('trust proxy', true);
+  } else if (/^\d+$/.test(trustProxyRaw)) {
+    app.set('trust proxy', Number(trustProxyRaw));
+  } else if (trustProxyRaw !== 'false' && trustProxyRaw !== '') {
+    app.set('trust proxy', env.TRUST_PROXY);
+  }
   app.use(requestIdMiddleware);
   app.use(
     helmet({
@@ -91,13 +101,16 @@ export function createApp(deps: {
     heatmapService,
     deps.realtime,
   );
+  const telemetryRetentionJob = new TelemetryRetentionJob(deps.prisma);
 
   const noopLimiter: express.RequestHandler = (_req, _res, next) => next();
   const limiters = deps.disableRateLimit
     ? {
         authLoginLimiter: noopLimiter,
+        authLoginIpLimiter: noopLimiter,
         authRefreshLimiter: noopLimiter,
         ingestLimiter: noopLimiter,
+        ingestDeviceLimiter: noopLimiter,
         apiGeneralLimiter: noopLimiter,
       }
     : createRateLimiters(deps.redis, `${deps.redisPrefix ?? 'tp:'}rl:`);
@@ -154,10 +167,19 @@ export function createApp(deps: {
       limiters.authLoginLimiter,
       limiters.authRefreshLimiter,
       authenticateUser,
+      limiters.authLoginIpLimiter,
     ),
   );
   const deviceAuth = createDeviceAuthMiddleware(deps.prisma, deps.redis, keys);
-  app.use('/api/v1/telemetry', createIngestionRouter(trackingService, deviceAuth, limiters.ingestLimiter));
+  app.use(
+    '/api/v1/telemetry',
+    createIngestionRouter(
+      trackingService,
+      deviceAuth,
+      limiters.ingestLimiter,
+      limiters.ingestDeviceLimiter,
+    ),
+  );
 
   // Authenticated Human Operator / Admin / Viewer Endpoints
   const apiProtected = express.Router();
@@ -166,11 +188,14 @@ export function createApp(deps: {
   apiProtected.use('/users', createUsersRouter(deps.prisma, deps.redis, keys, auditService));
   apiProtected.use('/tracking', createTrackingRouter(trackingService, deps.prisma));
   apiProtected.use('/heatmap', createHeatmapRouter(heatmapService, auditService));
-  apiProtected.use('/buses', createFleetRouter(deps.prisma, deps.redis, keys, auditService));
+  apiProtected.use(
+    '/buses',
+    createFleetRouter(deps.prisma, deps.redis, keys, auditService, lua, heatmapService, deps.realtime),
+  );
   apiProtected.use('/devices', createDevicesRouter(deps.prisma, deps.redis, keys, auditService));
   apiProtected.use('/routes', createRoutesRouter(deps.prisma, deps.redis, keys, auditService));
   apiProtected.use('/trips', createTripsRouter(deps.prisma, auditService));
-  apiProtected.use('/alerts', createAlertsRouter(deps.prisma, auditService, deps.realtime));
+  apiProtected.use('/alerts', createAlertsRouter(deps.prisma, deps.redis, keys, auditService, deps.realtime));
   apiProtected.use('/audit-logs', createAuditRouter(auditService));
 
   app.use('/api/v1', apiProtected);
@@ -188,5 +213,5 @@ export function createApp(deps: {
 
   app.use(errorHandler);
 
-  return { app, keys, heatmapService, trackingService, offlineSweeper };
+  return { app, keys, heatmapService, trackingService, offlineSweeper, telemetryRetentionJob };
 }

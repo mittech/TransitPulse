@@ -19,15 +19,38 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     return;
   }
 
-  if (err instanceof ZodError) {
+  const isZodError =
+    err instanceof ZodError ||
+    (err instanceof Error &&
+      err.name === 'ZodError' &&
+      Array.isArray((err as { issues?: unknown[] }).issues));
+
+  if (isZodError) {
+    const zodIssues = (err as ZodError).issues;
     res.status(400).json({
       error: {
         code: 'VALIDATION_ERROR',
         message: 'Request validation failed',
-        details: err.issues.map((i) => ({
+        details: zodIssues.map((i) => ({
           field: i.path.join('.') || 'root',
           issue: i.message,
         })),
+        requestId,
+      },
+    });
+    return;
+  }
+
+  const bodyParserErr = err as { type?: string; status?: number; statusCode?: number };
+  if (
+    bodyParserErr?.type === 'entity.too.large' ||
+    bodyParserErr?.status === 413 ||
+    bodyParserErr?.statusCode === 413
+  ) {
+    res.status(413).json({
+      error: {
+        code: 'PAYLOAD_TOO_LARGE',
+        message: 'Request payload exceeds maximum allowed size.',
         requestId,
       },
     });

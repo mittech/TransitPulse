@@ -35,7 +35,9 @@ export function createRealtimeHub(httpServer: HttpServer): RealtimePublisher {
     }
 
     try {
-      const payload = jwt.verify(token, env.JWT_ACCESS_SECRET) as JwtAccessPayload;
+      const payload = jwt.verify(token, env.JWT_ACCESS_SECRET, {
+        algorithms: ['HS256'],
+      }) as JwtAccessPayload;
       socket.data.user = {
         userId: payload.sub,
         email: payload.email,
