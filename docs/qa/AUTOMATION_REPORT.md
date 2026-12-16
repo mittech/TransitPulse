@@ -1,8 +1,8 @@
 # TransitPulse — Playwright Automation Report (Phase 5)
 
-**Suite Location:** [`tests/e2e/`](file:///c:/Projects/TransitPulse/tests/e2e/)  
-**Configuration:** [`playwright.config.ts`](file:///c:/Projects/TransitPulse/tests/e2e/playwright.config.ts) (`baseURL: http://localhost:5173`, `retries: 1` on CI, HTML + JSON report, trace on first retry, screenshot/video on failure)  
-**CI Workflow:** [`e2e.yml`](file:///c:/Projects/TransitPulse/.github/workflows/e2e.yml)
+**Suite Location:** [`tests/e2e/`](../../tests/e2e)  
+**Configuration:** [`playwright.config.ts`](../../tests/e2e/playwright.config.ts) (`baseURL: http://localhost:5173`, `retries: 1` on CI, HTML + JSON report, trace on first retry, screenshot/video on failure)  
+**CI Workflow:** [`e2e.yml`](../../.github/workflows/e2e.yml)
 
 ---
 
@@ -16,7 +16,7 @@
 ### Phase 5 Pre-Fix QA Baseline (Historical Snapshot Before `BUG-001`–`BUG-015` Fixes)
 - **Smoke Gate (`npx playwright test --config=tests/e2e/playwright.config.ts --grep "@smoke"`):** **65 passed / 65 executed** (`100% pass`, `0` failed, `0` skipped across `setup`, `chromium`, `firefox`, `webkit`, `mobile-chrome`, `tablet` in `1.7m`).
 - **Full Cross-Browser Suite (`npm run test:e2e`):** **119 executed** — **98 passed**, **4 skipped**, **17 failed** (`0` flaky retries in `3.3m`).  
-  Every one of the **17 failures** corresponded directly to confirmed product defects documented in [BUG_REPORT.md](file:///c:/Projects/TransitPulse/docs/qa/BUG_REPORT.md) (`BUG-001`, `BUG-002`, `BUG-003`, `BUG-007`, `BUG-008`, `BUG-013`, `BUG-014`), all of which are now resolved.
+  Every one of the **17 failures** corresponded directly to confirmed product defects documented in [BUG_REPORT.md](./BUG_REPORT.md) (`BUG-001`, `BUG-002`, `BUG-003`, `BUG-007`, `BUG-008`, `BUG-013`, `BUG-014`), all of which are now resolved.
 
 ---
 
@@ -72,30 +72,30 @@ Zero assertions were weakened; all test fixes addressed Page Object selectors, a
 
 | Manual Case IDs | Automated Spec & Test | Status |
 | :--- | :--- | :---: |
-| `TC-001`, `TC-004`, `TC-005`, `TC-009` | [`auth.spec.ts`](file:///c:/Projects/TransitPulse/tests/e2e/auth.spec.ts) (`signs in as Admin...`, `displays error...`) | PASS |
-| `TC-099` | [`auth.spec.ts`](file:///c:/Projects/TransitPulse/tests/e2e/auth.spec.ts) (`preserves authenticated session across browser reload` + logout URL reset) | PASS (Post-fix; was FAIL `BUG-001`) |
-| `TC-002`, `TC-003`, `TC-008`, `TC-010`, `TC-011` | [`api/auth.api.spec.ts`](file:///c:/Projects/TransitPulse/tests/e2e/api/auth.api.spec.ts) | PASS |
-| `TC-012` | [`api/rate-limit.api.spec.ts`](file:///c:/Projects/TransitPulse/tests/e2e/api/rate-limit.api.spec.ts) | PASS |
-| `TC-013`–`TC-022` | [`rbac.spec.ts`](file:///c:/Projects/TransitPulse/tests/e2e/rbac.spec.ts) + [`api/rbac.api.spec.ts`](file:///c:/Projects/TransitPulse/tests/e2e/api/rbac.api.spec.ts) | PASS |
-| `TC-023`–`TC-025`, `TC-027` | [`overview.spec.ts`](file:///c:/Projects/TransitPulse/tests/e2e/overview.spec.ts) | PASS |
-| `TC-029`–`TC-033`, `TC-037` | [`live-tracking.spec.ts`](file:///c:/Projects/TransitPulse/tests/e2e/live-tracking.spec.ts) | PASS |
-| `TC-039`–`TC-044` | [`fleet.spec.ts`](file:///c:/Projects/TransitPulse/tests/e2e/fleet.spec.ts) | PASS |
-| `TC-047`–`TC-051` | [`devices.spec.ts`](file:///c:/Projects/TransitPulse/tests/e2e/devices.spec.ts) | PASS |
-| `TC-055`–`TC-058` | [`routes.spec.ts`](file:///c:/Projects/TransitPulse/tests/e2e/routes.spec.ts) | PASS |
-| `TC-061`, `TC-063` | [`trips.spec.ts`](file:///c:/Projects/TransitPulse/tests/e2e/trips.spec.ts) | PASS |
-| `TC-069`–`TC-072` | [`alerts.spec.ts`](file:///c:/Projects/TransitPulse/tests/e2e/alerts.spec.ts) | PASS |
-| `TC-077`–`TC-080` | [`audit.spec.ts`](file:///c:/Projects/TransitPulse/tests/e2e/audit.spec.ts) | PASS |
-| `TC-082`–`TC-088` | [`api/ingest.api.spec.ts`](file:///c:/Projects/TransitPulse/tests/e2e/api/ingest.api.spec.ts) | PASS |
-| `TC-089`–`TC-090` | [`api/ingest.api.spec.ts`](file:///c:/Projects/TransitPulse/tests/e2e/api/ingest.api.spec.ts) | PASS (Post-fix; was FAIL `BUG-002`, `BUG-008`) |
-| `TC-092` | [`realtime.spec.ts`](file:///c:/Projects/TransitPulse/tests/e2e/realtime.spec.ts) | PASS |
-| `TC-098` | [`a11y.spec.ts`](file:///c:/Projects/TransitPulse/tests/e2e/a11y.spec.ts) | PASS (Post-fix; `0` violations across all 5 projects) |
-| `TC-101`–`TC-104` | [`responsive.spec.ts`](file:///c:/Projects/TransitPulse/tests/e2e/responsive.spec.ts) | PASS (Post-fix across Desktop, Tablet, Mobile Chrome) |
+| `TC-001`, `TC-004`, `TC-005`, `TC-009` | [`auth.spec.ts`](../../tests/e2e/auth.spec.ts) (`signs in as Admin...`, `displays error...`) | PASS |
+| `TC-099` | [`auth.spec.ts`](../../tests/e2e/auth.spec.ts) (`preserves authenticated session across browser reload` + logout URL reset) | PASS (Post-fix; was FAIL `BUG-001`) |
+| `TC-002`, `TC-003`, `TC-008`, `TC-010`, `TC-011` | [`api/auth.api.spec.ts`](../../tests/e2e/api/auth.api.spec.ts) | PASS |
+| `TC-012` | [`api/rate-limit.api.spec.ts`](../../tests/e2e/api/rate-limit.api.spec.ts) | PASS |
+| `TC-013`–`TC-022` | [`rbac.spec.ts`](../../tests/e2e/rbac.spec.ts) + [`api/rbac.api.spec.ts`](../../tests/e2e/api/rbac.api.spec.ts) | PASS |
+| `TC-023`–`TC-025`, `TC-027` | [`overview.spec.ts`](../../tests/e2e/overview.spec.ts) | PASS |
+| `TC-029`–`TC-033`, `TC-037` | [`live-tracking.spec.ts`](../../tests/e2e/live-tracking.spec.ts) | PASS |
+| `TC-039`–`TC-044` | [`fleet.spec.ts`](../../tests/e2e/fleet.spec.ts) | PASS |
+| `TC-047`–`TC-051` | [`devices.spec.ts`](../../tests/e2e/devices.spec.ts) | PASS |
+| `TC-055`–`TC-058` | [`routes.spec.ts`](../../tests/e2e/routes.spec.ts) | PASS |
+| `TC-061`, `TC-063` | [`trips.spec.ts`](../../tests/e2e/trips.spec.ts) | PASS |
+| `TC-069`–`TC-072` | [`alerts.spec.ts`](../../tests/e2e/alerts.spec.ts) | PASS |
+| `TC-077`–`TC-080` | [`audit.spec.ts`](../../tests/e2e/audit.spec.ts) | PASS |
+| `TC-082`–`TC-088` | [`api/ingest.api.spec.ts`](../../tests/e2e/api/ingest.api.spec.ts) | PASS |
+| `TC-089`–`TC-090` | [`api/ingest.api.spec.ts`](../../tests/e2e/api/ingest.api.spec.ts) | PASS (Post-fix; was FAIL `BUG-002`, `BUG-008`) |
+| `TC-092` | [`realtime.spec.ts`](../../tests/e2e/realtime.spec.ts) | PASS |
+| `TC-098` | [`a11y.spec.ts`](../../tests/e2e/a11y.spec.ts) | PASS (Post-fix; `0` violations across all 5 projects) |
+| `TC-101`–`TC-104` | [`responsive.spec.ts`](../../tests/e2e/responsive.spec.ts) | PASS (Post-fix across Desktop, Tablet, Mobile Chrome) |
 
 ---
 
 ## 6. Not Automated in Playwright (and Why)
 
 - **`TC-093` (Socket.IO Reconnect After API Process Restart):** Stopping and restarting the shared `dev:api` OS process mid-suite disrupts concurrent Playwright workers; covered via manual testing / unit test coverage.
-- **`TC-035` / `TC-036` (Simulator 25s Blackout & Recovery) and `TC-076` (Redis `alertActive` DB-skip check):** Require either waiting >20s for Redis TTL expiry or spying on internal Prisma calls; both are deterministically automated in the Vitest backend suite ([simulator.and.consistency.test.ts](file:///c:/Projects/TransitPulse/apps/api/tests/simulator.and.consistency.test.ts) & [alerts.spatial.test.ts](file:///c:/Projects/TransitPulse/apps/api/tests/alerts.spatial.test.ts)).
-- **`TC-062` (Trip History UI filters) & `TC-100` (Browser Back between views):** Confirmed missing features/defects (`BUG-009`, `BUG-010`) logged directly in [BUG_REPORT.md](file:///c:/Projects/TransitPulse/docs/qa/BUG_REPORT.md).
+- **`TC-035` / `TC-036` (Simulator 25s Blackout & Recovery) and `TC-076` (Redis `alertActive` DB-skip check):** Require either waiting >20s for Redis TTL expiry or spying on internal Prisma calls; both are deterministically automated in the Vitest backend suite ([simulator.and.consistency.test.ts](../../apps/api/tests/simulator.and.consistency.test.ts) & [alerts.spatial.test.ts](../../apps/api/tests/alerts.spatial.test.ts)).
+- **`TC-062` (Trip History UI filters) & `TC-100` (Browser Back between views):** Confirmed missing features/defects (`BUG-009`, `BUG-010`) logged directly in [BUG_REPORT.md](./BUG_REPORT.md).
 - **Automated Visual Pixel Diffing:** Visual smoke screenshots are saved under `tests/e2e/visual-snapshots/<project>-overview.png`, but `toHaveScreenshot()` pixel assertions are skipped because live simulator timestamps and moving bus coordinates change every 5 seconds.

@@ -2,7 +2,7 @@
 
 **Execution Date:** 2026-12-16  
 **Environment:** Local Windows 11 · Node.js 22 · Express API (`http://localhost:4000`) · React/Vite (`http://localhost:5173`) · Google Chrome (Remote Debugging MCP, isolated context `qa-phase2`) · Live Simulator (`--faults`) · PostgreSQL 17 + PostGIS 3.5.2 · Redis 7.4  
-**Screenshots Directory:** [`docs/qa/screenshots/`](file:///c:/Projects/TransitPulse/docs/qa/screenshots/)
+**Screenshots Directory:** [`docs/qa/screenshots/`](./screenshots)
 
 ---
 
@@ -43,23 +43,23 @@
 | TC-020 | RBAC | P2 | API | **PASS** | Operator `POST /api/v1/routes` returned `403` |
 | TC-021 | RBAC | P1 | Chrome + API | **PASS** | Viewer Alerts hides triage column; `PATCH /api/v1/alerts/:id/acknowledge` returned `403` |
 | TC-022 | RBAC | P1 | Chrome UI | **BLOCKED / NOT RUN** | Operator UI alert triage works per permissions, explicit Operator UI click skipped (executed as Admin in `TC-071`/`TC-072`) |
-| TC-023 | Overview | P1 | Chrome UI | **PASS** | KPIs rendered: Fleet `20`, Online `20` (`100%`), Offline `0`, Active Incidents `0`, Mean Speed `41.8 km/h`, H3 Hexes `18` ([overview.png](file:///c:/Projects/TransitPulse/docs/qa/screenshots/overview.png)) |
+| TC-023 | Overview | P1 | Chrome UI | **PASS** | KPIs rendered: Fleet `20`, Online `20` (`100%`), Offline `0`, Active Incidents `0`, Mean Speed `41.8 km/h`, H3 Hexes `18` ([overview.png](./screenshots/overview.png)) |
 | TC-024 | Overview | P2 | Chrome UI | **PASS** | Trend chart loaded 13 live 5-min DB buckets (`10:35 am`–`11:35 am`) with alert badges (`2..6`); visual note: bar heights look nearly uniform due to `maxSpeedKmh` (`82`) scaling |
 | TC-025 | Overview | P2 | Chrome UI | **PASS** | Health distribution bar & cards: Nominal `20` + Alerting `0` + Offline `0` = `20` |
 | TC-026 | Overview | P1 | API | **FAIL** | After retiring an online bus (`DELETE /api/v1/buses/:id`), `/tracking/live`, `/tracking/overview`, `/buses`, `/routes` reported `20`, while `/heatmap/live` still summed `21` until Redis 20s TTL expired (**BUG-005**) |
 | TC-027 | Overview | P2 | Chrome UI | **PASS** | Corridor matrix rendered `TP-101`–`TP-105` (`4/4` each) and embedded live map preview |
 | TC-028 | Overview | P2 | Chrome UI | **BLOCKED / NOT RUN** | `0` open incidents at exact moment Overview screenshot was captured; triage tested on Alerts/Live Tracking instead |
-| TC-029 | Live Tracking | P1 | Chrome UI | **PASS** | Map loaded centered on Ahmedabad with all 20 moving markers ([live-tracking-dark.png](file:///c:/Projects/TransitPulse/docs/qa/screenshots/live-tracking-dark.png)) |
+| TC-029 | Live Tracking | P1 | Chrome UI | **PASS** | Map loaded centered on Ahmedabad with all 20 moving markers ([live-tracking-dark.png](./screenshots/live-tracking-dark.png)) |
 | TC-030 | Live Tracking | P1 | Chrome UI | **PASS** | Over 10s, `BUS-TP-001` speed updated `34 -> 29 -> 22 km/h`, H3 count `19 -> 20`, live `ROUTE_DEVIATION` / `OVERSPEED` alerts appeared |
 | TC-031 | Live Tracking | P1 | Chrome UI | **PASS** | Selecting `TP-101` filtered map and Fleet Strip to `4` assigned buses (`BUS-TP-001, 006, 011, 016`) |
 | TC-032 | Live Tracking | P2 | Chrome UI | **PASS** | `OFFLINE` showed `0`; `ONLINE` + `"007"` isolated `BUS-TP-007`; reset restored `20` |
-| TC-033 | Live Tracking | P1 | Chrome UI | **PASS** | Clicking `BUS-TP-007` opened telemetry drawer with live speed, heading, coords, H3 index, device UID, trip summary, and alerts ([live-tracking-drawer.png](file:///c:/Projects/TransitPulse/docs/qa/screenshots/live-tracking-drawer.png)) |
+| TC-033 | Live Tracking | P1 | Chrome UI | **PASS** | Clicking `BUS-TP-007` opened telemetry drawer with live speed, heading, coords, H3 index, device UID, trip summary, and alerts ([live-tracking-drawer.png](./screenshots/live-tracking-drawer.png)) |
 | TC-034 | Live Tracking | P1 | Chrome UI | **FAIL** | Toggling `H3 Heatmap` checkbox works, **however** clicking H3 polygons/count badges timed out/detached under 5s live redraws and marker overlap (**BUG-006**) |
 | TC-035 | Live Tracking | P1 | Chrome/Sim | **BLOCKED / NOT RUN** | 25s blackout window (`BUS-TP-019`) not waited out manually during Chrome session; deferred to automated test/observations |
 | TC-036 | Live Tracking | P1 | Chrome/Sim | **BLOCKED / NOT RUN** | Coupled with `TC-035` |
-| TC-037 | Live Tracking | P1 | Chrome UI | **FAIL** | Dark/OSM tiles switch & pan/zoom cleanly without breaking Leaflet, **however** the bottom-left `LAYERS` card uses invalid Tailwind `bg-[#0B1220]/92`, rendering white text on a fully transparent background over light OSM tiles ([live-tracking-osm.png](file:///c:/Projects/TransitPulse/docs/qa/screenshots/live-tracking-osm.png)) (**BUG-004**) |
+| TC-037 | Live Tracking | P1 | Chrome UI | **FAIL** | Dark/OSM tiles switch & pan/zoom cleanly without breaking Leaflet, **however** the bottom-left `LAYERS` card uses invalid Tailwind `bg-[#0B1220]/92`, rendering white text on a fully transparent background over light OSM tiles ([live-tracking-osm.png](./screenshots/live-tracking-osm.png)) (**BUG-004**) |
 | TC-038 | Live Tracking | P2 | Chrome UI | **PASS** | `Follow`, `Fit Fleet`, and fullscreen map controls operated smoothly |
-| TC-039 | Fleet | P1 | Chrome UI | **PASS** | Summary (`Active: 20`, `Online: 20`, `Offline: 0`) & fleet table rendered ([fleet.png](file:///c:/Projects/TransitPulse/docs/qa/screenshots/fleet.png)) |
+| TC-039 | Fleet | P1 | Chrome UI | **PASS** | Summary (`Active: 20`, `Online: 20`, `Offline: 0`) & fleet table rendered ([fleet.png](./screenshots/fleet.png)) |
 | TC-040 | Fleet | P2 | Chrome UI | **PASS** | Search `"007"` narrowed to `1 of 1` (`BUS-TP-007`); clearing restored `20` |
 | TC-041 | Fleet | P1 | Chrome UI | **PASS** | Created `E2E-MAN-1` (`GJ01E2E001`, `Volvo 9400`, cap `45`) -> Active Fleet `21` |
 | TC-042 | Fleet | P1 | Chrome UI | **PASS** | Updated `E2E-MAN-1` capacity to `50` cleanly |
@@ -67,21 +67,21 @@
 | TC-044 | Fleet | P1 | Chrome UI | **PASS** | Cancel on `"Retire E2E-MAN-1?"` kept `ACTIVE`; Confirm set `RETIRED` |
 | TC-045 | Fleet | P2 | Chrome UI | **BLOCKED / NOT RUN** | Only 21 total rows fit on page 1 (`limit=50`); pagination covered in Playwright E2E |
 | TC-046 | Fleet | P2 | Chrome UI | **PASS** | Row details/linked route and device UID displayed in Fleet view |
-| TC-047 | Devices | P1 | Chrome UI | **PASS** | Listed devices showing only prefix (`tp_dev_... ••••`), never raw keys/hashes ([devices.png](file:///c:/Projects/TransitPulse/docs/qa/screenshots/devices.png)) |
-| TC-048 | Devices | P1 | Chrome UI | **PASS** | Provisioned `DEV-MAN-001`; one-time modal displayed `X-Device-Key` (`Copy Key`, `I Have Stored It`), then masked ([device-key-once.png](file:///c:/Projects/TransitPulse/docs/qa/screenshots/device-key-once.png)) |
+| TC-047 | Devices | P1 | Chrome UI | **PASS** | Listed devices showing only prefix (`tp_dev_... ••••`), never raw keys/hashes ([devices.png](./screenshots/devices.png)) |
+| TC-048 | Devices | P1 | Chrome UI | **PASS** | Provisioned `DEV-MAN-001`; one-time modal displayed `X-Device-Key` (`Copy Key`, `I Have Stored It`), then masked ([device-key-once.png](./screenshots/device-key-once.png)) |
 | TC-049 | Devices | P1 | Chrome + API | **PASS** | UI `Rotate Key` modal verified; API rotate invalidated old key immediately (`401`) and accepted new key (`200`) |
 | TC-050 | Devices | P1 | Chrome + API | **PASS** | UI suspended `DEV-MAN-001` (`Active: 20`, `Suspended: 1`); suspended device ingest rejected `403` |
 | TC-051 | Devices | P2 | API | **PASS** | Re-enabling suspended device restored `200` ingest |
 | TC-052 | Devices | P1 | API | **PASS** | Unbound device ingest rejected with `409 Conflict` (`DEVICE_UNBOUND`) |
 | TC-053 | Devices | P2 | Chrome UI | **BLOCKED / NOT RUN** | Duplicate `deviceUid` tested in Playwright E2E (`devices.spec.ts`) |
 | TC-054 | Devices | P3 | Chrome UI | **PASS** | Device status, firmware, prefix, and heartbeat visible |
-| TC-055 | Routes | P1 | Chrome UI | **PASS** | `TP-102` rendered polyline, 8 numbered stops, `START`/`END` markers ([routes.png](file:///c:/Projects/TransitPulse/docs/qa/screenshots/routes.png)) |
+| TC-055 | Routes | P1 | Chrome UI | **PASS** | `TP-102` rendered polyline, 8 numbered stops, `START`/`END` markers ([routes.png](./screenshots/routes.png)) |
 | TC-056 | Routes | P2 | Chrome UI | **PASS** | `Show Deviation Corridor Buffer` toggled buffer layer cleanly |
 | TC-057 | Routes | P1 | Chrome UI | **PASS** | Updated `TP-102` maxSpeed `55 -> 56` (`"Spatial rule thresholds updated."`) and reverted to `55` |
 | TC-058 | Routes | P2 | API | **PASS** | `maxSpeedKmh: 150` and `deviationThresholdMeters: 2500` returned `400` |
 | TC-059 | Routes | P2 | API | **BLOCKED / NOT RUN** | Covered in Playwright E2E (`routes.spec.ts`) |
 | TC-060 | Routes | P2 | API | **PASS** | Invalid route `latitude: 95` & <2 waypoints/stops returned `400` |
-| TC-061 | Trips | P1 | Chrome UI | **PASS** | Listed trips with point count, distance, max speed, alert count ([trips.png](file:///c:/Projects/TransitPulse/docs/qa/screenshots/trips.png)) |
+| TC-061 | Trips | P1 | Chrome UI | **PASS** | Listed trips with point count, distance, max speed, alert count ([trips.png](./screenshots/trips.png)) |
 | TC-062 | Trips | P2 | Chrome UI | **FAIL** | Trip History UI has **no filter controls** (only `Refresh trips`), despite backend `GET /api/v1/trips` supporting `busId`, `routeId`, and `status` (**BUG-009**) |
 | TC-063 | Trips | P1 | Chrome UI | **PASS** | Play, Pause, Speed (`1x/2x/4x/8x` — note no `5x`), Reset, and scrubber seek worked smoothly |
 | TC-064 | Trips | P2 | Chrome UI | **PASS** | Traveled polyline distinguished over planned corridor |
@@ -89,7 +89,7 @@
 | TC-066 | Trips | P1 | API | **PASS** | Verified `/api/v1/trips/:id/telemetry` returned `distanceMeters: 44.48m` (15km teleport excluded) |
 | TC-067 | Trips | P2 | API | **PASS** | `PATCH /api/v1/trips/:id/complete` set status `COMPLETED` |
 | TC-068 | Trips | P3 | Chrome UI | **BLOCKED / NOT RUN** | Empty telemetry trip UI check deferred to Phase 4 (`trips.spec.ts`) |
-| TC-069 | Alerts | P1 | Chrome UI | **PASS** | Live `OVERSPEED` and `ROUTE_DEVIATION` alerts surfaced without reload ([alerts.png](file:///c:/Projects/TransitPulse/docs/qa/screenshots/alerts.png)) |
+| TC-069 | Alerts | P1 | Chrome UI | **PASS** | Live `OVERSPEED` and `ROUTE_DEVIATION` alerts surfaced without reload ([alerts.png](./screenshots/alerts.png)) |
 | TC-070 | Alerts | P1 | Chrome UI | **PASS** | Repeated violations incremented `occurrenceCount` inside a single active incident |
 | TC-071 | Alerts | P1 | Chrome UI | **PASS** | `Ack` transitioned `BUS-TP-007` incident to `ACKNOWLEDGED` |
 | TC-072 | Alerts | P1 | Chrome UI | **PASS** | `Resolve` modal captured resolution note and resolved alert (`Resolved: 208`) |
@@ -97,7 +97,7 @@
 | TC-074 | Alerts | P2 | Chrome UI | **PASS** | `Status=OPEN` and `Type=ROUTE_DEVIATION` filters worked accurately |
 | TC-075 | Alerts | P2 | Chrome UI | **PASS** | Summary counters (`Open`, `Acknowledged`, `Resolved`, `Active Critical`, `Active Warning`) matched |
 | TC-076 | Alerts | P2 | API | **BLOCKED / NOT RUN** | Verified in Vitest (`alerts.spatial.test.ts`), not separately instrumented via black-box HTTP in Phase 2 |
-| TC-077 | Audit | P1 | Chrome UI | **PASS** | `AUTH_LOGIN_SUCCESS` entries displayed with actor email, role, timestamp, metadata ([audit-logs.png](file:///c:/Projects/TransitPulse/docs/qa/screenshots/audit-logs.png)) |
+| TC-077 | Audit | P1 | Chrome UI | **PASS** | `AUTH_LOGIN_SUCCESS` entries displayed with actor email, role, timestamp, metadata ([audit-logs.png](./screenshots/audit-logs.png)) |
 | TC-078 | Audit | P1 | Chrome UI | **PASS** | `AUTH_LOGIN_FAILED` recorded with actor `anonymous` / `ANONYMOUS` and no raw password |
 | TC-079 | Audit | P2 | Chrome UI | **PASS** | All Bus/Device/Route/Alert mutations recorded; `DEVICE_PROVISIONED` omitted `apiKey` |
 | TC-080 | Audit | P2 | Chrome UI | **PASS** | Action filters (`DEVICE`, `BUS`) filtered log table accurately |
@@ -121,16 +121,16 @@
 | TC-098 | UI/UX & A11y | P2 | Chrome UI | **FAIL** | `<label>` elements on Login and app forms lack `for`/`id` associations; Chrome DevTools reported `No label associated with a form field` and missing `id`/`name` across 24 inputs (**BUG-007**) |
 | TC-099 | UI/UX & A11y | P1 | Chrome UI | **FAIL** | Browser page reload (`F5`) triggers **2 parallel `POST /api/v1/auth/refresh`** calls under React `StrictMode`; second call receives `401 TOKEN_REUSE_DETECTED`, revoking the token family and logging the user out on every refresh! (**BUG-001 — Blocker**) |
 | TC-100 | UI/UX & A11y | P2 | Chrome UI | **FAIL** | Clicking Browser Back exited the SPA to `about:blank` because navigation uses React state instead of URL routing (**BUG-010**) |
-| TC-101 | Responsive | P1 | Chrome UI | **PASS** | `1920x1080` clean layout across all pages ([viewer-rbac.png](file:///c:/Projects/TransitPulse/docs/qa/screenshots/viewer-rbac.png)) |
+| TC-101 | Responsive | P1 | Chrome UI | **PASS** | `1920x1080` clean layout across all pages ([viewer-rbac.png](./screenshots/viewer-rbac.png)) |
 | TC-102 | Responsive | P2 | Chrome UI | **PASS** | `1366x768` clean layout without horizontal overflow |
-| TC-103 | Responsive | P2 | Chrome UI | **FAIL** | `768x1024` keeps ~180px sidebar open and pushes/hides the right Fleet Strip / Incidents panel ([tablet-768x1024.png](file:///c:/Projects/TransitPulse/docs/qa/screenshots/tablet-768x1024.png)) (**BUG-003**) |
-| TC-104 | Responsive | P2 | Chrome UI | **FAIL** | `390x844` keeps sidebar open (~145px), squeezes map to ~245px, clips bottom-left `LAYERS` panel over attribution, and hides top status indicators ([mobile-390x844.png](file:///c:/Projects/TransitPulse/docs/qa/screenshots/mobile-390x844.png)) (**BUG-003**) |
+| TC-103 | Responsive | P2 | Chrome UI | **FAIL** | `768x1024` keeps ~180px sidebar open and pushes/hides the right Fleet Strip / Incidents panel ([tablet-768x1024.png](./screenshots/tablet-768x1024.png)) (**BUG-003**) |
+| TC-104 | Responsive | P2 | Chrome UI | **FAIL** | `390x844` keeps sidebar open (~145px), squeezes map to ~245px, clips bottom-left `LAYERS` panel over attribution, and hides top status indicators ([mobile-390x844.png](./screenshots/mobile-390x844.png)) (**BUG-003**) |
 
 ---
 
 ## 3. Exploratory Testing Findings (20-Minute Session Summary)
 
-1. **Double `/auth/refresh` on initial load & reload:** React 18 `<React.StrictMode>` mounts `TransitProvider` twice in dev mode; `refreshSession()` in [client.ts](file:///c:/Projects/TransitPulse/apps/web/src/api/client.ts#L25-L44) lacks single-flight deduplication (`refreshInFlight` is only inside `apiFetch`, NOT inside `refreshSession`), firing two concurrent `POST /api/v1/auth/refresh` requests — causing noisy `401`s on initial load and **catastrophic session revocation on `F5` reload**.
+1. **Double `/auth/refresh` on initial load & reload:** React 18 `<React.StrictMode>` mounts `TransitProvider` twice in dev mode; `refreshSession()` in [client.ts](../../apps/web/src/api/client.ts#L25-L44) lacks single-flight deduplication (`refreshInFlight` is only inside `apiFetch`, NOT inside `refreshSession`), firing two concurrent `POST /api/v1/auth/refresh` requests — causing noisy `401`s on initial load and **catastrophic session revocation on `F5` reload**.
 2. **Stale `activeView` across role switches:** Logging out from Audit Logs (or another tab) as Admin and logging in as Viewer retains the previous `activeView` if unreset, though Viewer gracefully hides unauthorized controls.
 3. **Retired buses in `Bind to Bus` dropdown:** Newly retired bus `E2E-MAN-1` remained selectable in GPS Devices -> `Bind to Bus`.
 4. **Search input clear edge case:** Clearing controlled search inputs programmatically (`fill ""`) did not trigger React `onChange` unless keyboard events (`Backspace`) fired.

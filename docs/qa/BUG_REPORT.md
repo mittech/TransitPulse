@@ -73,7 +73,7 @@ All defects `BUG-001` through `BUG-014` were observed directly during Phase 2 ma
 - **Actual Result:**
   - At `390x844`: Sidebar remains expanded (~145px wide), squeezing the map canvas to ~245px; top filter bar stacks vertically and truncates `"Search bus or route.."`; bottom-left `LAYERS` overlay clips vertically over the Leaflet attribution bar (`Online · SPD · DEV · Offline` cut off); header drops `20/20 ONLINE` and `API Docs`.
   - At `768x1024`: Expanded sidebar leaves ~580px for Live Tracking and hides/pushes the right Fleet Strip / Incidents panel.
-- **Screenshot Reference:** [`mobile-390x844.png`](file:///c:/Projects/TransitPulse/docs/qa/screenshots/mobile-390x844.png), [`tablet-768x1024.png`](file:///c:/Projects/TransitPulse/docs/qa/screenshots/tablet-768x1024.png)
+- **Screenshot Reference:** [`mobile-390x844.png`](./screenshots/mobile-390x844.png), [`tablet-768x1024.png`](./screenshots/tablet-768x1024.png)
 - **Suggested Fix:** Auto-collapse/overlay the sidebar below `md`/`lg` (`< 768px` drawer toggle button), compact mobile filter bar into a collapsible popover, and add `max-h-[45vh] overflow-y-auto` on floating map panels.
 
 ---
@@ -88,7 +88,7 @@ All defects `BUG-001` through `BUG-014` were observed directly during Phase 2 ma
   2. Click the **`Dark`** toggle button in the bottom-left `LAYERS` panel to switch to light **`OSM`** tiles.
 - **Expected Result:** Floating `LAYERS` and top filter cards retain dark semi-opaque backgrounds (`>= 90%` opacity) so white/slate labels remain legible over light street tiles.
 - **Actual Result:** `LiveTrackingPage.tsx` uses invalid Tailwind v3 opacity modifier `bg-[#0B1220]/92` (`92` is not in Tailwind's default opacity scale without arbitrary `/[0.92]`). Tailwind omits the background color class completely, leaving white/slate checkbox labels (`Live Buses`, `Corridors`, `Stops`, `H3 Res-8 Density`) sitting on a transparent blurred pane over bright OSM tiles.
-- **Screenshot Reference:** [`live-tracking-osm.png`](file:///c:/Projects/TransitPulse/docs/qa/screenshots/live-tracking-osm.png) (bottom-left `LAYERS` box).
+- **Screenshot Reference:** [`live-tracking-osm.png`](./screenshots/live-tracking-osm.png) (bottom-left `LAYERS` box).
 - **Suggested Fix:** Replace `bg-[#0B1220]/92` with valid Tailwind syntax `bg-[#0B1220]/90` or `bg-[#0B1220]/[0.92]` on both floating overlays in `apps/web/src/pages/LiveTrackingPage.tsx`.
 
 ---
@@ -163,7 +163,7 @@ All defects `BUG-001` through `BUG-014` were observed directly during Phase 2 ma
   2. Attempt to filter trips by Bus, Route (`TP-101`), or Status (`COMPLETED` / `IN_PROGRESS`).
 - **Expected Result:** UI provides Bus, Corridor, and Status filter controls backed by `GET /api/v1/trips?busId=&routeId=&status=`.
 - **Actual Result:** Only a `Refresh trips` button and trip list are rendered; users must visually scan or paginate through unsorted/mixed trips manually. (Also replay speed buttons offer `1x/2x/4x/8x`, not `5x`/`10x`.)
-- **Screenshot Reference:** [`trips.png`](file:///c:/Projects/TransitPulse/docs/qa/screenshots/trips.png)
+- **Screenshot Reference:** [`trips.png`](./screenshots/trips.png)
 - **Suggested Fix:** Add Bus, Route, and Trip Status filter dropdowns in `apps/web/src/pages/TripsPage.tsx` wired to `/api/v1/trips` query parameters.
 
 ---
@@ -212,7 +212,7 @@ All defects `BUG-001` through `BUG-014` were observed directly during Phase 2 ma
 - **Actual Result:**
   1. Trend bars scale against peak `maxSpeedKmh` (`~82 km/h`) while fleet 5-min averages cluster around `32–36 km/h`, rendering all 13 bars at nearly identical ~33px heights.
   2. Switching accounts in the same tab keeps the prior `activeNav` view active instead of resetting on login/logout.
-- **Screenshot Reference:** [`overview.png`](file:///c:/Projects/TransitPulse/docs/qa/screenshots/overview.png)
+- **Screenshot Reference:** [`overview.png`](./screenshots/overview.png)
 - **Suggested Fix:** Scale the Overview trend bars relative to `max(avgSpeedKmh)` (or plot both min/avg/max) and reset `activeNav` to `'live'` when `user` logs out.
 
 ---
