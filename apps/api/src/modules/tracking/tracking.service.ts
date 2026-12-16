@@ -126,10 +126,9 @@ export class TrackingService {
     private readonly realtime: RealtimePublisher,
   ) {}
 
-  async ingest(device: AuthenticatedDevice, payload: TelemetryIngestInput): Promise<IngestResult> {
-    const recordedAtDate = new Date(payload.recordedAt);
+  private validateTimestamps(recordedAt: string, nowMs: number): Date {
+    const recordedAtDate = new Date(recordedAt);
     const recordedAtMs = recordedAtDate.getTime();
-    const nowMs = Date.now();
 
     if (Number.isNaN(recordedAtMs)) {
       throw new ValidationError('Invalid recordedAt timestamp');
@@ -141,117 +140,78 @@ export class TrackingService {
       throw new ValidationError('recordedAt is older than 30-day retention window');
     }
 
-    // 1. Fast Redis Deduplication on (deviceId, seq)
-    const dedupKey = this.keys.ingestDedup(device.deviceId, payload.seq);
-    const dedupAcquired = await this.redis.set(dedupKey, '1', 'EX', 300, 'NX');
-    if (!dedupAcquired) {
+    return recordedAtDate;
+  }
+
+  private async archiveOutOfOrder(
+    device: AuthenticatedDevice,
+    tripId: string | null,
+    h3Index: string,
+    payload: TelemetryIngestInput,
+    recordedAtDate: Date,
+  ): Promise<IngestResult> {
+    const inserted = await this.prisma.$queryRaw<{ id: bigint }[]>(Prisma.sql`
+      INSERT INTO telemetry_points (
+        bus_id, device_id, trip_id, seq, recorded_at,
+        latitude, longitude, location, speed_kmh, heading, h3_res8, is_out_of_order, raw_meta
+      )
+      VALUES (
+        ${device.busId}::uuid,
+        ${device.deviceId}::uuid,
+        ${tripId}::uuid,
+        ${BigInt(payload.seq)},
+        ${recordedAtDate},
+        ${payload.latitude},
+        ${payload.longitude},
+        ST_SetSRID(ST_MakePoint(${payload.longitude}::double precision, ${payload.latitude}::double precision), 4326),
+        ${payload.speedKmh},
+        ${payload.heading},
+        ${h3Index},
+        true,
+        ${JSON.stringify({
+          accuracyMeters: payload.accuracyMeters ?? null,
+          ignition: payload.ignition ?? true,
+          distanceExcluded: true,
+          excludeReason: 'out_of_order',
+        })}::jsonb
+      )
+      ON CONFLICT (device_id, recorded_at) DO NOTHING
+      RETURNING id
+    `);
+
+    if (inserted.length === 0) {
       return {
         status: 'duplicate_ignored',
-        reason: 'seq_already_processed',
+        reason: 'timestamp_already_recorded',
         busId: device.busId,
         fleetNumber: device.fleetNumber,
       };
     }
 
-    try {
-      const h3Index = this.heatmapService.computeHexIndex(payload.latitude, payload.longitude);
-
-    // Find active IN_PROGRESS trip for this bus
-    const activeTrip = await this.prisma.trip.findFirst({
-      where: { busId: device.busId, status: 'IN_PROGRESS' },
-      orderBy: { startedAt: 'desc' },
-      select: { id: true },
-    });
-    const tripId = activeTrip?.id ?? null;
-
-    // 2. Check existing Redis live timestamp for out-of-order detection
-    const liveKey = this.keys.busLive(device.busId);
-    const currentLive = await this.redis.hmget(
-      liveKey,
-      'lastRecordedAt',
-      'seq',
-      'latitude',
-      'longitude',
-    );
-    const prevRecordedAtStr = currentLive[0];
-    const prevSeqStr = currentLive[1];
-    const prevLatStr = currentLive[2];
-    const prevLngStr = currentLive[3];
-
-    const prevRecordedAtMs = prevRecordedAtStr ? Date.parse(prevRecordedAtStr) : NaN;
-    const prevSeq = prevSeqStr ? Number(prevSeqStr) : -1;
-
-    const isOutOfOrder =
-      !Number.isNaN(prevRecordedAtMs) &&
-      (recordedAtMs < prevRecordedAtMs ||
-        (recordedAtMs === prevRecordedAtMs && payload.seq <= prevSeq));
-
-    if (isOutOfOrder) {
-      const inserted = await this.prisma.$queryRaw<{ id: bigint }[]>(Prisma.sql`
-        INSERT INTO telemetry_points (
-          bus_id, device_id, trip_id, seq, recorded_at,
-          latitude, longitude, location, speed_kmh, heading, h3_res8, is_out_of_order, raw_meta
-        )
-        VALUES (
-          ${device.busId}::uuid,
-          ${device.deviceId}::uuid,
-          ${tripId}::uuid,
-          ${BigInt(payload.seq)},
-          ${recordedAtDate},
-          ${payload.latitude},
-          ${payload.longitude},
-          ST_SetSRID(ST_MakePoint(${payload.longitude}::double precision, ${payload.latitude}::double precision), 4326),
-          ${payload.speedKmh},
-          ${payload.heading},
-          ${h3Index},
-          true,
-          ${JSON.stringify({
-            accuracyMeters: payload.accuracyMeters ?? null,
-            ignition: payload.ignition ?? true,
-            distanceExcluded: true,
-            excludeReason: 'out_of_order',
-          })}::jsonb
-        )
-        ON CONFLICT (device_id, recorded_at) DO NOTHING
-        RETURNING id
-      `);
-
-      if (inserted.length === 0) {
-        return {
-          status: 'duplicate_ignored',
-          reason: 'timestamp_already_recorded',
-          busId: device.busId,
-          fleetNumber: device.fleetNumber,
-        };
-      }
-
-      if (tripId) {
-        await this.prisma.trip.update({
-          where: { id: tripId },
-          data: { pointCount: { increment: 1 } },
-        });
-      }
-
-      return {
-        status: 'out_of_order_archived',
-        reason: 'older_than_live_timestamp',
-        busId: device.busId,
-        fleetNumber: device.fleetNumber,
-        h3Index,
-      };
+    if (tripId) {
+      await this.prisma.trip.update({
+        where: { id: tripId },
+        data: { pointCount: { increment: 1 } },
+      });
     }
 
-    // 3. Evaluate validated segment distance against previous chronological live coordinate
-    const distEval = evaluateValidatedSegmentDistance({
-      prevLat: prevLatStr ? Number(prevLatStr) : null,
-      prevLng: prevLngStr ? Number(prevLngStr) : null,
-      prevRecordedAtMs,
-      nextLat: payload.latitude,
-      nextLng: payload.longitude,
-      nextRecordedAtMs: recordedAtMs,
-    });
+    return {
+      status: 'out_of_order_archived',
+      reason: 'older_than_live_timestamp',
+      busId: device.busId,
+      fleetNumber: device.fleetNumber,
+      h3Index,
+    };
+  }
 
-    // 4. Durable DB insert with duplicate backstop BEFORE live promotion
+  private async insertPoint(
+    device: AuthenticatedDevice,
+    tripId: string | null,
+    h3Index: string,
+    payload: TelemetryIngestInput,
+    recordedAtDate: Date,
+    distEval: StepDistanceEvaluation,
+  ): Promise<bigint | null> {
     const inserted = await this.prisma.$queryRaw<{ id: bigint }[]>(Prisma.sql`
       INSERT INTO telemetry_points (
         bus_id, device_id, trip_id, seq, recorded_at,
@@ -287,21 +247,20 @@ export class TrackingService {
       RETURNING id
     `);
 
-    if (inserted.length === 0) {
-      return {
-        status: 'duplicate_ignored',
-        reason: 'timestamp_already_recorded',
-        busId: device.busId,
-        fleetNumber: device.fleetNumber,
-      };
-    }
+    return inserted[0]?.id ?? null;
+  }
 
-    // 5. Atomic Redis Lua: Live state + 20s TTL + Online Set + H3 Res-8 Counters
-    const nowIso = new Date(nowMs).toISOString();
-    const recordedIso = recordedAtDate.toISOString();
+  private async promoteLiveState(
+    liveKey: string,
+    device: AuthenticatedDevice,
+    tripId: string | null,
+    h3Index: string,
+    payload: TelemetryIngestInput,
+    recordedIso: string,
+    nowIso: string,
+  ): Promise<[number, number, string, number, string, number]> {
     const env = getEnv();
-
-    const luaResult = await this.lua.updateBusLiveAndH3(
+    return this.lua.updateBusLiveAndH3(
       [
         liveKey,
         this.keys.busTtl(device.busId),
@@ -329,40 +288,22 @@ export class TrackingService {
         String(device.isSimulated),
       ],
     );
+  }
 
-    const [transitionedOnline, hexChanged, prevHex, prevHexCount, newHex, newHexCount] = luaResult;
-
-    if (transitionedOnline === -1) {
-      // Concurrent race caught atomically in Lua: mark archived row out-of-order and do not regress live state
-      await this.prisma.$executeRaw(Prisma.sql`
-        UPDATE telemetry_points
-        SET
-          is_out_of_order = true,
-          raw_meta = COALESCE(raw_meta, '{}'::jsonb) || '{"distanceExcluded":true,"excludeReason":"out_of_order_race"}'::jsonb
-        WHERE id = ${inserted[0].id}
-      `);
-      if (tripId) {
-        await this.prisma.trip.update({
-          where: { id: tripId },
-          data: { pointCount: { increment: 1 } },
-        });
-      }
-      return {
-        status: 'out_of_order_archived',
-        reason: 'older_than_live_timestamp',
-        busId: device.busId,
-        fleetNumber: device.fleetNumber,
-        h3Index,
-      };
-    }
-
-    // 6. Update authoritative bus snapshot, device heartbeat, and trip metrics in PostgreSQL
+  private async updateRelationalState(
+    device: AuthenticatedDevice,
+    tripId: string | null,
+    h3Index: string,
+    payload: TelemetryIngestInput,
+    nowDate: Date,
+    stepDist: number,
+  ): Promise<void> {
     const dbUpdates: Promise<unknown>[] = [
       this.prisma.bus.update({
         where: { id: device.busId },
         data: {
           connectivityStatus: 'ONLINE',
-          lastSeenAt: new Date(nowMs),
+          lastSeenAt: nowDate,
           lastLatitude: payload.latitude,
           lastLongitude: payload.longitude,
           lastSpeedKmh: payload.speedKmh,
@@ -372,7 +313,7 @@ export class TrackingService {
       }),
       this.prisma.gpsDevice.update({
         where: { id: device.deviceId },
-        data: { lastHeartbeatAt: new Date(nowMs) },
+        data: { lastHeartbeatAt: nowDate },
       }),
     ];
 
@@ -382,7 +323,7 @@ export class TrackingService {
           UPDATE trips
           SET
             point_count = point_count + 1,
-            distance_meters = distance_meters + ${distEval.stepDist},
+            distance_meters = distance_meters + ${stepDist},
             max_speed_kmh = GREATEST(max_speed_kmh, ${payload.speedKmh}),
             updated_at = CURRENT_TIMESTAMP
           WHERE id = ${tripId}::uuid
@@ -391,23 +332,18 @@ export class TrackingService {
     }
 
     await Promise.all(dbUpdates);
+  }
 
-    // 7. Evaluate Overspeed & PostGIS Route Deviation rules (with incident grouping & auto-recovery)
-    const alerts = await this.alertEngine.evaluateAndDispatch({
-      busId: device.busId,
-      fleetNumber: device.fleetNumber,
-      routeId: device.routeId,
-      routeCode: device.routeCode,
-      tripId,
-      latitude: payload.latitude,
-      longitude: payload.longitude,
-      speedKmh: payload.speedKmh,
-      maxSpeedKmh: device.maxSpeedKmh,
-      deviationThresholdMeters: device.deviationThresholdMeters,
-      recordedAt: recordedAtDate,
-    });
-
-    // 8. Broadcast Socket.IO events
+  private async publishRealtime(
+    device: AuthenticatedDevice,
+    tripId: string | null,
+    h3Index: string,
+    payload: TelemetryIngestInput,
+    recordedIso: string,
+    nowIso: string,
+    luaResult: [number, number, string, number, string, number],
+  ): Promise<void> {
+    const [transitionedOnline, hexChanged, prevHex, prevHexCount, newHex, newHexCount] = luaResult;
     const livePayload: LiveBusState = {
       busId: device.busId,
       fleetNumber: device.fleetNumber,
@@ -467,6 +403,150 @@ export class TrackingService {
       this.realtime.emitRoute(device.routeId, SOCKET_EVENTS.BUS_TELEMETRY, livePayload);
     }
     this.realtime.emitBus(device.busId, SOCKET_EVENTS.BUS_TELEMETRY, livePayload);
+  }
+
+  async ingest(device: AuthenticatedDevice, payload: TelemetryIngestInput): Promise<IngestResult> {
+    const nowMs = Date.now();
+    const recordedAtDate = this.validateTimestamps(payload.recordedAt, nowMs);
+    const recordedAtMs = recordedAtDate.getTime();
+
+    // 1. Fast Redis Deduplication on (deviceId, seq)
+    const dedupKey = this.keys.ingestDedup(device.deviceId, payload.seq);
+    const dedupAcquired = await this.redis.set(dedupKey, '1', 'EX', 300, 'NX');
+    if (!dedupAcquired) {
+      return {
+        status: 'duplicate_ignored',
+        reason: 'seq_already_processed',
+        busId: device.busId,
+        fleetNumber: device.fleetNumber,
+      };
+    }
+
+    try {
+      const h3Index = this.heatmapService.computeHexIndex(payload.latitude, payload.longitude);
+
+      // Find active IN_PROGRESS trip for this bus
+      const activeTrip = await this.prisma.trip.findFirst({
+        where: { busId: device.busId, status: 'IN_PROGRESS' },
+        orderBy: { startedAt: 'desc' },
+        select: { id: true },
+      });
+      const tripId = activeTrip?.id ?? null;
+
+      // 2. Check existing Redis live timestamp for out-of-order detection
+      const liveKey = this.keys.busLive(device.busId);
+      const currentLive = await this.redis.hmget(
+        liveKey,
+        'lastRecordedAt',
+        'seq',
+        'latitude',
+        'longitude',
+      );
+      const [prevRecordedAtStr, prevSeqStr, prevLatStr, prevLngStr] = currentLive;
+      const prevRecordedAtMs = prevRecordedAtStr ? Date.parse(prevRecordedAtStr) : NaN;
+      const prevSeq = prevSeqStr ? Number(prevSeqStr) : -1;
+
+      const isOutOfOrder =
+        !Number.isNaN(prevRecordedAtMs) &&
+        (recordedAtMs < prevRecordedAtMs ||
+          (recordedAtMs === prevRecordedAtMs && payload.seq <= prevSeq));
+
+      if (isOutOfOrder) {
+        return await this.archiveOutOfOrder(device, tripId, h3Index, payload, recordedAtDate);
+      }
+
+      // 3. Evaluate validated segment distance against previous chronological live coordinate
+      const distEval = evaluateValidatedSegmentDistance({
+        prevLat: prevLatStr ? Number(prevLatStr) : null,
+        prevLng: prevLngStr ? Number(prevLngStr) : null,
+        prevRecordedAtMs,
+        nextLat: payload.latitude,
+        nextLng: payload.longitude,
+        nextRecordedAtMs: recordedAtMs,
+      });
+
+      // 4. Durable DB insert with duplicate backstop BEFORE live promotion
+      const insertedId = await this.insertPoint(
+        device,
+        tripId,
+        h3Index,
+        payload,
+        recordedAtDate,
+        distEval,
+      );
+      if (insertedId === null) {
+        return {
+          status: 'duplicate_ignored',
+          reason: 'timestamp_already_recorded',
+          busId: device.busId,
+          fleetNumber: device.fleetNumber,
+        };
+      }
+
+      // 5. Atomic Redis Lua: Live state + 20s TTL + Online Set + H3 Res-8 Counters
+      const nowIso = new Date(nowMs).toISOString();
+      const recordedIso = recordedAtDate.toISOString();
+      const luaResult = await this.promoteLiveState(
+        liveKey,
+        device,
+        tripId,
+        h3Index,
+        payload,
+        recordedIso,
+        nowIso,
+      );
+
+      if (luaResult[0] === -1) {
+        // Concurrent race caught atomically in Lua: mark archived row out-of-order and do not regress live state
+        await this.prisma.$executeRaw(Prisma.sql`
+          UPDATE telemetry_points
+          SET
+            is_out_of_order = true,
+            raw_meta = COALESCE(raw_meta, '{}'::jsonb) || '{"distanceExcluded":true,"excludeReason":"out_of_order_race"}'::jsonb
+          WHERE id = ${insertedId}
+        `);
+        if (tripId) {
+          await this.prisma.trip.update({
+            where: { id: tripId },
+            data: { pointCount: { increment: 1 } },
+          });
+        }
+        return {
+          status: 'out_of_order_archived',
+          reason: 'older_than_live_timestamp',
+          busId: device.busId,
+          fleetNumber: device.fleetNumber,
+          h3Index,
+        };
+      }
+
+      // 6. Update authoritative bus snapshot, device heartbeat, and trip metrics in PostgreSQL
+      await this.updateRelationalState(
+        device,
+        tripId,
+        h3Index,
+        payload,
+        new Date(nowMs),
+        distEval.stepDist,
+      );
+
+      // 7. Evaluate Overspeed & PostGIS Route Deviation rules (with incident grouping & auto-recovery)
+      const alerts = await this.alertEngine.evaluateAndDispatch({
+        busId: device.busId,
+        fleetNumber: device.fleetNumber,
+        routeId: device.routeId,
+        routeCode: device.routeCode,
+        tripId,
+        latitude: payload.latitude,
+        longitude: payload.longitude,
+        speedKmh: payload.speedKmh,
+        maxSpeedKmh: device.maxSpeedKmh,
+        deviationThresholdMeters: device.deviationThresholdMeters,
+        recordedAt: recordedAtDate,
+      });
+
+      // 8. Broadcast Socket.IO events
+      await this.publishRealtime(device, tripId, h3Index, payload, recordedIso, nowIso, luaResult);
 
       return {
         status: 'processed',
@@ -483,7 +563,10 @@ export class TrackingService {
     }
   }
 
-  async getLiveSnapshot(filters?: { routeId?: string; status?: 'ONLINE' | 'OFFLINE' }): Promise<LiveBusState[]> {
+  async getLiveSnapshot(filters?: {
+    routeId?: string;
+    status?: 'ONLINE' | 'OFFLINE';
+  }): Promise<LiveBusState[]> {
     const buses = await this.prisma.bus.findMany({
       where: {
         operationalStatus: { not: 'RETIRED' },
@@ -526,13 +609,16 @@ export class TrackingService {
         tripId: hasRedis && raw.tripId ? raw.tripId : null,
         latitude: hasRedis ? Number(raw.latitude) : (b.lastLatitude ?? 23.0225),
         longitude: hasRedis ? Number(raw.longitude) : (b.lastLongitude ?? 72.5714),
-        speedKmh: status === 'ONLINE' ? (hasRedis ? Number(raw.speedKmh) : (b.lastSpeedKmh ?? 0)) : 0,
+        speedKmh:
+          status === 'ONLINE' ? (hasRedis ? Number(raw.speedKmh) : (b.lastSpeedKmh ?? 0)) : 0,
         heading: hasRedis ? Number(raw.heading) : (b.lastHeading ?? 0),
         seq: hasRedis ? Number(raw.seq) : 0,
         h3Index: hasRedis ? raw.h3Index : (b.lastH3Index ?? ''),
         status,
-        lastRecordedAt: hasRedis && raw.lastRecordedAt ? raw.lastRecordedAt : (b.lastSeenAt?.toISOString() ?? ''),
-        lastSeenAt: hasRedis && raw.lastSeenAt ? raw.lastSeenAt : (b.lastSeenAt?.toISOString() ?? ''),
+        lastRecordedAt:
+          hasRedis && raw.lastRecordedAt ? raw.lastRecordedAt : (b.lastSeenAt?.toISOString() ?? ''),
+        lastSeenAt:
+          hasRedis && raw.lastSeenAt ? raw.lastSeenAt : (b.lastSeenAt?.toISOString() ?? ''),
         isSimulated: b.isSimulated,
       });
     });
