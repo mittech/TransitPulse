@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import type { Redis } from 'ioredis';
+import { safePlainText } from '@transitpulse/shared';
 import { requireRole } from '../../common/middleware/auth.js';
 import { validate } from '../../common/middleware/validate.js';
 import { NotFoundError } from '../../common/errors.js';
@@ -11,7 +12,7 @@ import type { AuditService } from '../audit/audit.service.js';
 const StopInputSchema = z
   .object({
     sequenceOrder: z.number().int().min(1),
-    name: z.string().min(2).max(120),
+    name: safePlainText(2, 120),
     latitude: z.number().finite().min(-90).max(90),
     longitude: z.number().finite().min(-180).max(180),
   })
@@ -19,8 +20,8 @@ const StopInputSchema = z
 
 const CreateRouteSchema = z
   .object({
-    code: z.string().min(2).max(20),
-    name: z.string().min(3).max(120),
+    code: safePlainText(2, 20),
+    name: safePlainText(3, 120),
     colorHex: z
       .string()
       .regex(/^#[0-9A-Fa-f]{6}$/)
@@ -36,7 +37,7 @@ const CreateRouteSchema = z
 
 const UpdateRouteSchema = z
   .object({
-    name: z.string().min(3).max(120).optional(),
+    name: safePlainText(3, 120).optional(),
     colorHex: z
       .string()
       .regex(/^#[0-9A-Fa-f]{6}$/)
@@ -305,6 +306,16 @@ export function createRoutesRouter(
         });
 
         await auditService.recordFromRequest(req, 'ROUTE_UPDATED', 'route', updated.id, req.body);
+
+        // Invalidate cached device auth hashes on this route so updated maxSpeedKmh / deviationThresholdMeters apply immediately
+        const routeDevices = await prisma.gpsDevice.findMany({
+          where: { bus: { assignedRouteId: updated.id } },
+          select: { deviceUid: true },
+        });
+        if (routeDevices.length > 0) {
+          await redis.del(...routeDevices.map((d) => keys.deviceAuth(d.deviceUid))).catch(() => {});
+        }
+
         res.json({ data: updated, meta: { requestId: req.requestId, simulated: true } });
       } catch (err) {
         next(err);

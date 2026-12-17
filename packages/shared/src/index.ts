@@ -24,6 +24,27 @@ export type AlertSeverity = z.infer<typeof AlertSeveritySchema>;
 export const AlertStatusSchema = z.enum(['OPEN', 'ACKNOWLEDGED', 'RESOLVED']);
 export type AlertStatus = z.infer<typeof AlertStatusSchema>;
 
+function hasUnsafeHtmlOrControl(val: string): boolean {
+  for (let i = 0; i < val.length; i++) {
+    const code = val.charCodeAt(i);
+    if (code < 0x20 || code === 0x3c || code === 0x3e) return true;
+  }
+  return false;
+}
+
+/** Rejects raw angle brackets and control chars in identifiers/labels to mitigate stored XSS. */
+export function safePlainText(min: number, max: number) {
+  return z
+    .string()
+    .trim()
+    .min(min)
+    .max(max)
+    .refine(
+      (val) => !hasUnsafeHtmlOrControl(val),
+      'Angle brackets and control characters are not allowed',
+    );
+}
+
 export const TelemetryIngestSchema = z
   .object({
     recordedAt: z.string().datetime({ offset: true }).or(z.string().datetime()),

@@ -6,6 +6,7 @@ import {
   BusOperationalStatusSchema,
   ConnectivityStatusSchema,
   SOCKET_EVENTS,
+  safePlainText,
   type HeatmapCell,
   type HeatmapDeltaEvent,
 } from '@transitpulse/shared';
@@ -28,9 +29,9 @@ const FleetQuerySchema = z.object({
 
 const CreateBusSchema = z
   .object({
-    fleetNumber: z.string().min(3).max(32),
-    registrationPlate: z.string().min(4).max(32),
-    model: z.string().min(2).max(80),
+    fleetNumber: safePlainText(3, 32),
+    registrationPlate: safePlainText(4, 32),
+    model: safePlainText(2, 80),
     capacity: z.number().int().min(10).max(150).default(45),
     assignedRouteId: z.string().uuid().nullable().optional(),
     operationalStatus: BusOperationalStatusSchema.default('ACTIVE'),
@@ -145,7 +146,16 @@ export function createFleetRouter(
         },
       });
       if (!bus) throw new NotFoundError('Bus not found');
-      res.json({ data: bus, meta: { requestId: req.requestId, simulated: true } });
+      const isOnlineInRedis =
+        bus.operationalStatus !== 'RETIRED' &&
+        (await redis.sismember(keys.busesOnline(), bus.id)) === 1;
+      res.json({
+        data: {
+          ...bus,
+          connectivityStatus: isOnlineInRedis ? 'ONLINE' : 'OFFLINE',
+        },
+        meta: { requestId: req.requestId, simulated: true },
+      });
     } catch (err) {
       next(err);
     }
