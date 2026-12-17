@@ -12,6 +12,8 @@ export interface AuthenticatedUser {
   userId: string;
   email: string;
   role: UserRole;
+  jti?: string;
+  exp?: number;
 }
 
 export interface AuthenticatedDevice {
@@ -43,6 +45,7 @@ export interface JwtAccessPayload {
   email: string;
   role: UserRole;
   jti: string;
+  exp?: number;
 }
 
 export function createAuthenticateUserMiddleware(
@@ -67,6 +70,13 @@ export function createAuthenticateUserMiddleware(
       const payload = jwt.verify(token, getEnv().JWT_ACCESS_SECRET, {
         algorithms: ['HS256'],
       }) as JwtAccessPayload;
+      if (payload.jti) {
+        const jtiRevoked = await redis.exists(keys.revokedJti(payload.jti));
+        if (jtiRevoked) {
+          next(new UnauthorizedError('Access token has been revoked', 'SESSION_REVOKED'));
+          return;
+        }
+      }
       const statusKey = keys.userStatus(payload.sub);
       let cached = await redis.hgetall(statusKey);
 
@@ -96,6 +106,8 @@ export function createAuthenticateUserMiddleware(
         userId: payload.sub,
         email: cached.email || payload.email,
         role: (cached.role as UserRole) || payload.role,
+        jti: payload.jti,
+        exp: payload.exp,
       };
       next();
     } catch {
@@ -136,7 +148,12 @@ export function createDeviceAuthMiddleware(prisma: PrismaClient, redis: Redis, k
 
       const env = getEnv();
       const cacheKey = keys.deviceAuth(deviceUid);
-      const cached = await redis.hgetall(cacheKey);
+      let cached: Record<string, string> = {};
+      try {
+        cached = await redis.hgetall(cacheKey);
+      } catch {
+        cached = {};
+      }
 
       let deviceRecord: {
         deviceId: string;
@@ -237,7 +254,8 @@ export function createDeviceAuthMiddleware(prisma: PrismaClient, redis: Redis, k
             isSimulated: String(deviceRecord.isSimulated),
           })
           .expire(cacheKey, 120)
-          .exec();
+          .exec()
+          .catch(() => {});
       }
 
       if (!verifyDeviceApiKey(rawKey, deviceRecord.apiKeyHash, env.DEVICE_KEY_PEPPER)) {

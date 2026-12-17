@@ -4,6 +4,7 @@ import { getEnv } from '../../config/env.js';
 import { validate } from '../../common/middleware/validate.js';
 import { UnauthorizedError } from '../../common/errors.js';
 import type { AuthService } from './auth.service.js';
+import type { RealtimePublisher } from '../../infrastructure/realtime.js';
 
 const LoginSchema = z
   .object({
@@ -24,6 +25,7 @@ export function createAuthRouter(
   refreshLimiter: import('express').RequestHandler,
   authMiddleware: import('express').RequestHandler,
   loginIpLimiter: import('express').RequestHandler,
+  realtime?: RealtimePublisher,
 ): Router {
   const router = Router();
   const REFRESH_COOKIE = 'tp_refresh_token';
@@ -102,7 +104,12 @@ export function createAuthRouter(
         ipAddress: req.ip || null,
         userAgent: req.header('user-agent') || null,
         requestId: req.requestId,
+        accessJti: req.user?.jti,
+        accessExp: req.user?.exp,
       });
+      if (req.user?.jti) {
+        realtime?.disconnectJti(req.user.jti, 'LOGGED_OUT');
+      }
       res.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth' });
       res.json({
         data: { loggedOut: true },

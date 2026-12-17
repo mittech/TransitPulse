@@ -13,6 +13,10 @@ export interface LuaScriptRunner {
     args: (string | number)[],
   ): Promise<[number, number, string, number, string, number]>;
   markBusOffline(keys: string[], args: (string | number)[]): Promise<[number, string, number]>;
+  reconcileHeatmap(
+    keys: string[],
+    args: (string | number)[],
+  ): Promise<[number, number, number, number, number]>;
 }
 
 export interface RedisKeys {
@@ -26,6 +30,7 @@ export interface RedisKeys {
   alertActive: (busId: string, type: string) => string;
   deviceAuth: (deviceUid: string) => string;
   revokedFamily: (familyId: string) => string;
+  revokedJti: (jti: string) => string;
   userStatus: (userId: string) => string;
 }
 
@@ -41,6 +46,7 @@ export function createRedisKeys(prefix = 'tp:'): RedisKeys {
     alertActive: (busId, type) => `${prefix}alert:active:${busId}:${type}`,
     deviceAuth: (deviceUid) => `${prefix}device:auth:${deviceUid}`,
     revokedFamily: (familyId) => `${prefix}auth:revoked_family:${familyId}`,
+    revokedJti: (jti) => `${prefix}auth:revoked_jti:${jti}`,
     userStatus: (userId) => `${prefix}user:status:${userId}`,
   };
 }
@@ -62,6 +68,10 @@ export function createLuaScriptRunner(redis: Redis): LuaScriptRunner {
     'utf8',
   );
   const offlineScript = fs.readFileSync(path.join(__dirname, 'lua/mark_bus_offline.lua'), 'utf8');
+  const reconcileScript = fs.readFileSync(
+    path.join(__dirname, 'lua/reconcile_heatmap.lua'),
+    'utf8',
+  );
 
   // Register custom ioredis commands so EVALSHA is managed automatically with NOSCRIPT fallback
   const client = redis as Redis & {
@@ -69,6 +79,9 @@ export function createLuaScriptRunner(redis: Redis): LuaScriptRunner {
       ...args: (string | number)[]
     ) => Promise<[number, number, string, number, string, number]>;
     tpMarkBusOffline?: (...args: (string | number)[]) => Promise<[number, string, number]>;
+    tpReconcileHeatmap?: (
+      ...args: (string | number)[]
+    ) => Promise<[number, number, number, number, number]>;
   };
 
   if (!client.tpUpdateBusLiveAndH3) {
@@ -81,6 +94,12 @@ export function createLuaScriptRunner(redis: Redis): LuaScriptRunner {
     client.defineCommand('tpMarkBusOffline', {
       numberOfKeys: 5,
       lua: offlineScript,
+    });
+  }
+  if (!client.tpReconcileHeatmap) {
+    client.defineCommand('tpReconcileHeatmap', {
+      numberOfKeys: 2,
+      lua: reconcileScript,
     });
   }
 
@@ -97,6 +116,15 @@ export function createLuaScriptRunner(redis: Redis): LuaScriptRunner {
     },
     async markBusOffline(keys, args) {
       return (await client.tpMarkBusOffline!(...keys, ...args)) as [number, string, number];
+    },
+    async reconcileHeatmap(keys, args) {
+      return (await client.tpReconcileHeatmap!(...keys, ...args)) as [
+        number,
+        number,
+        number,
+        number,
+        number,
+      ];
     },
   };
 }
