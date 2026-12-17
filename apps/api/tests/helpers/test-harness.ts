@@ -1,4 +1,3 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
@@ -9,7 +8,12 @@ import {
   createNoopRealtimePublisher,
   type RealtimePublisher,
 } from '../../src/infrastructure/realtime.js';
-import { runSeed } from '../../prisma/seed.js';
+import { runSeed, type SeededDeviceCredential } from '../../prisma/seed.js';
+import {
+  assertSafeTestDatabaseConnection,
+  resolveSafeTestDatabaseUrl,
+  resolveSafeTestRedisUrl,
+} from './test-db-guard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '../../../..');
@@ -19,40 +23,31 @@ export interface TestEnv {
   prisma: PrismaClient;
   redis: Redis;
   ctx: AppContext;
-  devices: Array<{
-    deviceUid: string;
-    apiKey: string;
-    busId: string;
-    fleetNumber: string;
-    routeCode: string;
-  }>;
+  devices: SeededDeviceCredential[];
   cleanup: () => Promise<void>;
 }
 
 export async function setupTestEnv(realtimeOverride?: RealtimePublisher): Promise<TestEnv> {
-  const testDbUrl = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL!;
-  const testRedisUrl = process.env.TEST_REDIS_URL || 'redis://127.0.0.1:6379/1';
+  const testDbUrl = resolveSafeTestDatabaseUrl();
+  const testRedisUrl = resolveSafeTestRedisUrl();
 
   const prisma = new PrismaClient({ datasources: { db: { url: testDbUrl } } });
   const redis = new Redis(testRedisUrl);
 
   await prisma.$connect();
+  await assertSafeTestDatabaseConnection(prisma, testDbUrl);
   await redis.flushdb();
 
-  // Clean tables in dependency order
+  // Clean tables in dependency order strictly on verified *_test database
   await prisma.$executeRawUnsafe(`
     TRUNCATE TABLE
-      audit_logs, alerts, telemetry_points, trips,
+      audit_logs, alerts, telemetry_outbox, telemetry_points, trips,
       gps_devices, buses, stops, routes, refresh_tokens, users
     RESTART IDENTITY CASCADE
   `);
 
-  // Seed synthetic test domain
-  await runSeed(prisma);
-
-  const keysJson = JSON.parse(
-    await fs.readFile(path.join(rootDir, '.simulator-keys.json'), 'utf8'),
-  ) as { devices: TestEnv['devices'] };
+  // Seed synthetic test domain without overwriting dev .simulator-keys.json
+  const { devices } = await runSeed(prisma, { writeSimulatorKeysFile: false });
 
   const ctx = createApp({
     prisma,
@@ -66,10 +61,11 @@ export async function setupTestEnv(realtimeOverride?: RealtimePublisher): Promis
     prisma,
     redis,
     ctx,
-    devices: keysJson.devices,
+    devices,
     async cleanup() {
       ctx.offlineSweeper.stop();
       ctx.telemetryRetentionJob.stop();
+      ctx.outboxWorker.stop();
       await redis.flushdb();
       await redis.quit();
       await prisma.$disconnect();

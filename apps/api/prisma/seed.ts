@@ -10,7 +10,18 @@ import { hashDeviceApiKey, hashPassword } from '../src/common/crypto.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '../../..');
 
-export async function runSeed(prisma: PrismaClient): Promise<void> {
+export interface SeededDeviceCredential {
+  deviceUid: string;
+  apiKey: string;
+  busId: string;
+  fleetNumber: string;
+  routeCode: string;
+}
+
+export async function runSeed(
+  prisma: PrismaClient,
+  options: { writeSimulatorKeysFile?: boolean } = {},
+): Promise<{ devices: SeededDeviceCredential[] }> {
   const env = getEnv();
 
   // 1. Seed Demo RBAC Users (idempotent)
@@ -206,21 +217,25 @@ export async function runSeed(prisma: PrismaClient): Promise<void> {
     });
   }
 
-  // Write gitignored .simulator-keys.json for local simulator execution
-  const simKeysPath = path.join(rootDir, '.simulator-keys.json');
-  await fs.writeFile(
-    simKeysPath,
-    JSON.stringify(
-      {
-        generatedAt: new Date().toISOString(),
-        note: 'Simulated local device keys only (gitignored). Do not commit.',
-        devices: simulatorDevices,
-      },
-      null,
-      2,
-    ),
-    'utf8',
-  );
+  // Write gitignored .simulator-keys.json only for CLI/dev seeding, never during automated tests
+  if (options.writeSimulatorKeysFile !== false) {
+    const simKeysPath = path.join(rootDir, '.simulator-keys.json');
+    await fs.writeFile(
+      simKeysPath,
+      JSON.stringify(
+        {
+          generatedAt: new Date().toISOString(),
+          note: 'Simulated local device keys only (gitignored). Do not commit.',
+          devices: simulatorDevices,
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+  }
+
+  return { devices: simulatorDevices };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
