@@ -30,7 +30,11 @@ export function createIngestionRouter(
     async (req, res, next) => {
       try {
         const result = await trackingService.ingest(req.device!, req.body);
-        const httpStatus = result.status === 'out_of_order_archived' ? 202 : 200;
+        const httpStatus =
+          result.status === 'out_of_order_archived' ||
+          result.status === 'persisted_pending_recovery'
+            ? 202
+            : 200;
         res.status(httpStatus).json({
           data: result,
           meta: { requestId: req.requestId, simulated: req.device!.isSimulated },
@@ -40,6 +44,18 @@ export function createIngestionRouter(
       }
     },
   );
+
+  router.get('/outbox/stats', async (req, res, next) => {
+    try {
+      const stats = await trackingService.getOutboxStats();
+      res.json({
+        data: stats,
+        meta: { requestId: req.requestId, simulated: true },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
 
   return router;
 }
@@ -138,6 +154,18 @@ export function createTrackingRouter(
             seq: Number(p.seq),
           })),
         },
+        meta: { requestId: req.requestId, simulated: true },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/outbox/stats', async (req, res, next) => {
+    try {
+      const stats = await trackingService.getOutboxStats();
+      res.json({
+        data: stats,
         meta: { requestId: req.requestId, simulated: true },
       });
     } catch (err) {

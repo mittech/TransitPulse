@@ -53,6 +53,13 @@ enum AlertStatus {
   RESOLVED
 }
 
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
 model User {
   id            String         @id @default(uuid()) @db.Uuid
   email         String         @unique
@@ -215,15 +222,39 @@ model TelemetryPoint {
   isOutOfOrder Boolean  @default(false) @map("is_out_of_order")
   rawMeta      Json?    @map("raw_meta")
 
-  bus    Bus       @relation(fields: [busId], references: [id], onDelete: Cascade)
-  device GpsDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
-  trip   Trip?     @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  bus    Bus             @relation(fields: [busId], references: [id], onDelete: Cascade)
+  device GpsDevice       @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  trip   Trip?           @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  outbox TelemetryOutbox?
 
   @@unique([deviceId, recordedAt], map: "uq_telemetry_device_recorded")
   @@index([busId, recordedAt(sort: Desc)], map: "idx_telemetry_bus_recorded")
   @@index([tripId, recordedAt(sort: Asc)], map: "idx_telemetry_trip_recorded")
   @@index([recordedAt], map: "idx_telemetry_recorded_at")
   @@map("telemetry_points")
+}
+
+model TelemetryOutbox {
+  id               BigInt       @id @default(autoincrement())
+  telemetryPointId BigInt       @unique @map("telemetry_point_id")
+  busId            String       @map("bus_id") @db.Uuid
+  deviceId         String       @map("device_id") @db.Uuid
+  tripId           String?      @map("trip_id") @db.Uuid
+  h3Res8           String       @map("h3_res8")
+  payload          Json
+  status           OutboxStatus @default(PENDING)
+  attempts         Int          @default(0)
+  nextAttemptAt    DateTime     @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  lastError        String?      @map("last_error")
+  processedAt      DateTime?    @map("processed_at") @db.Timestamptz(6)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  telemetryPoint TelemetryPoint @relation(fields: [telemetryPointId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt], map: "idx_telemetry_outbox_status_next")
+  @@index([busId, createdAt], map: "idx_telemetry_outbox_bus_created")
+  @@map("telemetry_outbox")
 }
 
 model Alert {

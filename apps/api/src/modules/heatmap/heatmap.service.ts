@@ -1,7 +1,11 @@
 import { latLngToCell, cellToBoundary, cellToLatLng } from 'h3-js';
 import type { Redis } from 'ioredis';
 import type { HeatmapCell, HeatmapSnapshot } from '@transitpulse/shared';
-import type { RedisKeys } from '../../infrastructure/redis.js';
+import {
+  createLuaScriptRunner,
+  type LuaScriptRunner,
+  type RedisKeys,
+} from '../../infrastructure/redis.js';
 import { logger } from '../../config/logger.js';
 
 export const H3_PRIMARY_RESOLUTION = 8;
@@ -15,10 +19,15 @@ export interface ReconciliationReport {
 }
 
 export class HeatmapService {
+  private readonly lua: LuaScriptRunner;
+
   constructor(
     private readonly redis: Redis,
     private readonly keys: RedisKeys,
-  ) {}
+    lua?: LuaScriptRunner,
+  ) {
+    this.lua = lua ?? createLuaScriptRunner(redis);
+  }
 
   computeHexIndex(latitude: number, longitude: number, resolution = H3_PRIMARY_RESOLUTION): string {
     return latLngToCell(latitude, longitude, resolution);
@@ -59,66 +68,25 @@ export class HeatmapService {
   }
 
   /**
-   * Deterministic reconciliation: recomputes expected H3 counts from the authoritative
-   * set of online buses in Redis (tp:buses:online -> tp:bus:h3:{busId}) and repairs any drift.
+   * Atomic Lua reconciliation: computes expected H3 counts from tp:buses:online -> tp:bus:h3:{busId}
+   * and repairs tp:h3:res8:counts inside a single Redis EVALSHA step so concurrent moves never overwrite drift.
    */
   async reconcile(): Promise<ReconciliationReport> {
-    const onlineIds = await this.redis.smembers(this.keys.busesOnline());
-    const expected = new Map<string, number>();
-
-    if (onlineIds.length > 0) {
-      const pipeline = this.redis.pipeline();
-      for (const busId of onlineIds) {
-        pipeline.get(this.keys.busH3(busId));
-      }
-      const results = await pipeline.exec();
-      results?.forEach(([, hex]) => {
-        if (typeof hex === 'string' && hex.length > 0) {
-          expected.set(hex, (expected.get(hex) ?? 0) + 1);
-        }
-      });
-    }
-
-    const currentRaw = await this.redis.hgetall(this.keys.h3Counts());
-    let totalBefore = 0;
-    let repairedCells = 0;
-    let removedOrphanCells = 0;
-
-    const countsKey = this.keys.h3Counts();
-    const fixPipeline = this.redis.pipeline();
-
-    for (const [hex, countStr] of Object.entries(currentRaw)) {
-      const currentCount = Number(countStr);
-      totalBefore += currentCount;
-      const exp = expected.get(hex);
-      if (!exp || exp <= 0) {
-        fixPipeline.hdel(countsKey, hex);
-        removedOrphanCells++;
-      } else if (exp !== currentCount) {
-        fixPipeline.hset(countsKey, hex, String(exp));
-        repairedCells++;
-      }
-    }
-
-    for (const [hex, exp] of expected.entries()) {
-      if (!(hex in currentRaw) && exp > 0) {
-        fixPipeline.hset(countsKey, hex, String(exp));
-        repairedCells++;
-      }
-    }
+    const [onlineBusCount, repairedCells, removedOrphanCells, totalBefore, totalAfter] =
+      await this.lua.reconcileHeatmap(
+        [this.keys.busesOnline(), this.keys.h3Counts()],
+        [this.keys.busH3('')],
+      );
 
     if (repairedCells > 0 || removedOrphanCells > 0) {
-      await fixPipeline.exec();
       logger.warn(
-        { repairedCells, removedOrphanCells, onlineBusCount: onlineIds.length },
+        { repairedCells, removedOrphanCells, onlineBusCount, totalBefore, totalAfter },
         'heatmap_reconciliation_drift_repaired',
       );
     }
 
-    const totalAfter = Array.from(expected.values()).reduce((acc, n) => acc + n, 0);
-
     return {
-      onlineBusCount: onlineIds.length,
+      onlineBusCount,
       repairedCells,
       removedOrphanCells,
       totalBefore,

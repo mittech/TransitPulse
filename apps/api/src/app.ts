@@ -33,6 +33,7 @@ import { TrackingService } from './modules/tracking/tracking.service.js';
 import { createIngestionRouter, createTrackingRouter } from './modules/tracking/tracking.router.js';
 import { OfflineSweeper } from './modules/tracking/offline-sweeper.js';
 import { TelemetryRetentionJob } from './modules/tracking/retention.js';
+import { TelemetryOutboxWorker } from './modules/tracking/outbox-worker.js';
 
 export interface AppContext {
   app: express.Express;
@@ -42,6 +43,7 @@ export interface AppContext {
   alertEngine: AlertEngineService;
   offlineSweeper: OfflineSweeper;
   telemetryRetentionJob: TelemetryRetentionJob;
+  outboxWorker: TelemetryOutboxWorker;
 }
 
 export function createApp(deps: {
@@ -83,7 +85,7 @@ export function createApp(deps: {
   // Services
   const auditService = new AuditService(deps.prisma);
   const authService = new AuthService(deps.prisma, deps.redis, keys, auditService);
-  const heatmapService = new HeatmapService(deps.redis, keys);
+  const heatmapService = new HeatmapService(deps.redis, keys, lua);
   const alertEngine = new AlertEngineService(deps.prisma, deps.redis, keys, deps.realtime);
   const trackingService = new TrackingService(
     deps.prisma,
@@ -94,6 +96,7 @@ export function createApp(deps: {
     alertEngine,
     deps.realtime,
   );
+  const outboxWorker = new TelemetryOutboxWorker(trackingService);
   const offlineSweeper = new OfflineSweeper(
     deps.prisma,
     deps.redis,
@@ -169,6 +172,7 @@ export function createApp(deps: {
       limiters.authRefreshLimiter,
       authenticateUser,
       limiters.authLoginIpLimiter,
+      deps.realtime,
     ),
   );
   const deviceAuth = createDeviceAuthMiddleware(deps.prisma, deps.redis, keys);
@@ -186,7 +190,10 @@ export function createApp(deps: {
   const apiProtected = express.Router();
   apiProtected.use(authenticateUser);
   apiProtected.use(limiters.apiGeneralLimiter);
-  apiProtected.use('/users', createUsersRouter(deps.prisma, deps.redis, keys, auditService));
+  apiProtected.use(
+    '/users',
+    createUsersRouter(deps.prisma, deps.redis, keys, auditService, deps.realtime),
+  );
   apiProtected.use('/tracking', createTrackingRouter(trackingService, deps.prisma));
   apiProtected.use('/heatmap', createHeatmapRouter(heatmapService, auditService));
   apiProtected.use(
@@ -233,5 +240,6 @@ export function createApp(deps: {
     alertEngine,
     offlineSweeper,
     telemetryRetentionJob,
+    outboxWorker,
   };
 }
