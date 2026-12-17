@@ -11,7 +11,7 @@ describe('Telemetry Outbox Durability & Redis Recovery', () => {
   });
 
   afterAll(async () => {
-    await env.cleanup();
+    await (env as TestEnv | undefined)?.cleanup();
   });
 
   it('persists telemetry to PostgreSQL when Redis Lua fails and recovers on client retry without false duplicate_ignored', async () => {

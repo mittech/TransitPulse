@@ -20,13 +20,35 @@ import {
 } from './helpers/test-db-guard.js';
 
 describe('Socket.IO Real-Time Hub Auth, Expiry, Revocation & Room RBAC', () => {
-  let prisma: PrismaClient;
-  let redis: Redis;
-  let ctx: AppContext;
-  let devices: SeededDeviceCredential[];
-  let server: http.Server;
-  let realtime: ReturnType<typeof createRealtimeHub>;
-  let baseUrl: string;
+  let prisma: PrismaClient | undefined;
+  let redis: Redis | undefined;
+  let ctx: AppContext | undefined;
+  let devices: SeededDeviceCredential[] = [];
+  let server: http.Server | undefined;
+  let realtime: ReturnType<typeof createRealtimeHub> | undefined;
+  let baseUrl = '';
+  let cleanedUp = false;
+
+  const teardown = async () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    ctx?.offlineSweeper.stop();
+    ctx?.telemetryRetentionJob.stop();
+    ctx?.outboxWorker.stop();
+    if (realtime) {
+      await realtime.close().catch(() => {});
+    }
+    if (server?.listening) {
+      await new Promise<void>((resolve) => server!.close(() => resolve()));
+    }
+    if (redis) {
+      await redis.flushdb().catch(() => {});
+      await redis.quit().catch(() => {});
+    }
+    if (prisma) {
+      await prisma.$disconnect().catch(() => {});
+    }
+  };
 
   beforeAll(async () => {
     const testDbUrl = resolveSafeTestDatabaseUrl();
@@ -34,49 +56,48 @@ describe('Socket.IO Real-Time Hub Auth, Expiry, Revocation & Room RBAC', () => {
     prisma = new PrismaClient({ datasources: { db: { url: testDbUrl } } });
     redis = new Redis(testRedisUrl);
 
-    await prisma.$connect();
-    await assertSafeTestDatabaseConnection(prisma, testDbUrl);
-    await redis.flushdb();
-    await prisma.$executeRawUnsafe(
-      'TRUNCATE TABLE audit_logs, alerts, telemetry_points, trips, gps_devices, buses, stops, routes, refresh_tokens, users RESTART IDENTITY CASCADE',
-    );
-    const seeded = await runSeed(prisma, { writeSimulatorKeysFile: false });
-    devices = seeded.devices;
+    try {
+      await prisma.$connect();
+      await assertSafeTestDatabaseConnection(prisma, testDbUrl);
+      await redis.flushdb();
+      await prisma.$executeRawUnsafe(
+        'TRUNCATE TABLE audit_logs, alerts, telemetry_outbox, telemetry_points, trips, gps_devices, buses, stops, routes, refresh_tokens, users RESTART IDENTITY CASCADE',
+      );
+      const seeded = await runSeed(prisma, { writeSimulatorKeysFile: false });
+      devices = seeded.devices;
 
-    const keys = createRedisKeys('tp_test:');
-    server = http.createServer();
-    realtime = createRealtimeHub(server, {
-      prisma,
-      redis,
-      keys,
-      sweepIntervalMs: 250,
-    });
-    ctx = createApp({
-      prisma,
-      redis,
-      realtime,
-      redisPrefix: 'tp_test:',
-      disableRateLimit: true,
-    });
-    server.on('request', ctx.app);
-
-    await new Promise<void>((resolve) => {
-      server.listen(0, '127.0.0.1', () => {
-        const addr = server.address() as { port: number };
-        baseUrl = `http://127.0.0.1:${addr.port}`;
-        resolve();
+      const keys = createRedisKeys('tp_test:');
+      server = http.createServer();
+      realtime = createRealtimeHub(server, {
+        prisma,
+        redis,
+        keys,
+        sweepIntervalMs: 250,
       });
-    });
+      ctx = createApp({
+        prisma,
+        redis,
+        realtime,
+        redisPrefix: 'tp_test:',
+        disableRateLimit: true,
+      });
+      server.on('request', ctx.app);
+
+      await new Promise<void>((resolve) => {
+        server!.listen(0, '127.0.0.1', () => {
+          const addr = server!.address() as { port: number };
+          baseUrl = `http://127.0.0.1:${addr.port}`;
+          resolve();
+        });
+      });
+    } catch (err) {
+      await teardown();
+      throw err;
+    }
   });
 
   afterAll(async () => {
-    ctx.offlineSweeper.stop();
-    ctx.telemetryRetentionJob.stop();
-    await realtime.close();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    await redis.flushdb();
-    await redis.quit();
-    await prisma.$disconnect();
+    await teardown();
   });
 
   it('rejects missing, invalid, and expired tokens on handshake', async () => {

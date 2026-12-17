@@ -18,7 +18,7 @@ describe('Simulator Boundary, Offline Recovery & Cross-Endpoint Connectivity Con
   });
 
   afterAll(async () => {
-    await env.cleanup();
+    await (env as TestEnv | undefined)?.cleanup();
   });
 
   it('reverses smoothly at simulator route terminals without teleportation jumps', () => {

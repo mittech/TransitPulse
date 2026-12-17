@@ -34,41 +34,57 @@ export async function setupTestEnv(realtimeOverride?: RealtimePublisher): Promis
   const prisma = new PrismaClient({ datasources: { db: { url: testDbUrl } } });
   const redis = new Redis(testRedisUrl);
 
-  await prisma.$connect();
-  await assertSafeTestDatabaseConnection(prisma, testDbUrl);
-  await redis.flushdb();
+  let ctx: AppContext | undefined;
+  let devices: SeededDeviceCredential[];
 
-  // Clean tables in dependency order strictly on verified *_test database
-  await prisma.$executeRawUnsafe(`
-    TRUNCATE TABLE
-      audit_logs, alerts, telemetry_outbox, telemetry_points, trips,
-      gps_devices, buses, stops, routes, refresh_tokens, users
-    RESTART IDENTITY CASCADE
-  `);
+  try {
+    await prisma.$connect();
+    await assertSafeTestDatabaseConnection(prisma, testDbUrl);
+    await redis.flushdb();
 
-  // Seed synthetic test domain without overwriting dev .simulator-keys.json
-  const { devices } = await runSeed(prisma, { writeSimulatorKeysFile: false });
+    // Clean tables in dependency order strictly on verified *_test database
+    await prisma.$executeRawUnsafe(`
+      TRUNCATE TABLE
+        audit_logs, alerts, telemetry_outbox, telemetry_points, trips,
+        gps_devices, buses, stops, routes, refresh_tokens, users
+      RESTART IDENTITY CASCADE
+    `);
 
-  const ctx = createApp({
-    prisma,
-    redis,
-    realtime: realtimeOverride ?? createNoopRealtimePublisher(),
-    redisPrefix: 'tp_test:',
-    disableRateLimit: true,
-  });
+    // Seed synthetic test domain without overwriting dev .simulator-keys.json
+    const seeded = await runSeed(prisma, { writeSimulatorKeysFile: false });
+    devices = seeded.devices;
 
+    ctx = createApp({
+      prisma,
+      redis,
+      realtime: realtimeOverride ?? createNoopRealtimePublisher(),
+      redisPrefix: 'tp_test:',
+      disableRateLimit: true,
+    });
+  } catch (err) {
+    ctx?.offlineSweeper.stop();
+    ctx?.telemetryRetentionJob.stop();
+    ctx?.outboxWorker.stop();
+    await redis.quit().catch(() => {});
+    await prisma.$disconnect().catch(() => {});
+    throw err;
+  }
+
+  let cleaned = false;
   return {
     prisma,
     redis,
     ctx,
     devices,
     async cleanup() {
-      ctx.offlineSweeper.stop();
-      ctx.telemetryRetentionJob.stop();
-      ctx.outboxWorker.stop();
-      await redis.flushdb();
-      await redis.quit();
-      await prisma.$disconnect();
+      if (cleaned) return;
+      cleaned = true;
+      ctx?.offlineSweeper.stop();
+      ctx?.telemetryRetentionJob.stop();
+      ctx?.outboxWorker.stop();
+      await redis.flushdb().catch(() => {});
+      await redis.quit().catch(() => {});
+      await prisma.$disconnect().catch(() => {});
     },
   };
 }

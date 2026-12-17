@@ -10,7 +10,7 @@ describe('Stored XSS Payload Validation Guards', () => {
   });
 
   afterAll(async () => {
-    await env.cleanup();
+    await (env as TestEnv | undefined)?.cleanup();
   });
 
   it('rejects HTML/script injection payloads across fleet, devices, routes, and users endpoints', async () => {

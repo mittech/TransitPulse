@@ -10,7 +10,7 @@ describe('H3 Atomic Heatmap Counters & Offline Sweeper Reconciliation', () => {
   });
 
   afterAll(async () => {
-    await env.cleanup();
+    await (env as TestEnv | undefined)?.cleanup();
   });
 
   it('maintains exact SUM(h3_counts) === SCARD(buses_online) across concurrent moves and offline expiry', async () => {

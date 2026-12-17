@@ -40,7 +40,8 @@ jobs:
       JWT_ACCESS_SECRET: ci_e2e_access_secret_minimum_32_characters_long
       JWT_REFRESH_SECRET: ci_e2e_refresh_secret_minimum_32_characters_long
       DEVICE_KEY_PEPPER: ci_e2e_device_pepper_minimum_32_characters_long
-      CORS_ORIGIN: http://localhost:5173
+      CORS_ORIGIN: http://localhost:5173,http://127.0.0.1:5173
+      E2E_BASE_URL: http://127.0.0.1:5173
       SIMULATOR_API_URL: http://127.0.0.1:4000
 
     steps:
