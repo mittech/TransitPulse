@@ -12,7 +12,7 @@
   "scripts": {
     "dev:api": "npm run dev --workspace=@transitpulse/api",
     "dev:web": "npm run dev --workspace=@transitpulse/web",
-    "dev:sim": "npm run dev --workspace=@transitpulse/simulator",
+    "dev:sim": "tsx apps/simulator/src/runner.ts",
     "build": "npm run build --workspace=@transitpulse/shared && npm run build --workspace=@transitpulse/api && npm run build --workspace=@transitpulse/web && npm run build --workspace=@transitpulse/simulator",
     "lint": "eslint .",
     "format:check": "prettier --check \"apps/**/*.{ts,tsx}\" \"packages/**/*.ts\" \"tests/e2e/**/*.ts\"",

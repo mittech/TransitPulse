@@ -219,7 +219,12 @@ export const AlertsPage: React.FC = () => {
       </div>
 
       <div className="rounded-xl border border-slate-800 bg-[#0D1424] overflow-hidden">
-        <div className="overflow-x-auto">
+        <div
+          className="overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+          tabIndex={0}
+          role="region"
+          aria-label="Alerts table region"
+        >
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-900/80 text-slate-400 font-mono text-[11px] uppercase">
               <tr>

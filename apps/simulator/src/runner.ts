@@ -39,10 +39,26 @@ export interface TickMetrics {
   fleetTotal: number;
   attempted: number;
   succeeded: number;
+  pendingRecovery: number;
   skippedOffline: number;
   duplicate: number;
   outOfOrder: number;
+  rejectedInvalid: number;
   failed: number;
+}
+
+export function parseSimulatorFlags(
+  argv: string[] = process.argv,
+  env: NodeJS.ProcessEnv = process.env,
+): { enableFaults: boolean; once: boolean; ephemeral: boolean } {
+  return {
+    enableFaults:
+      argv.includes('--faults') ||
+      env.npm_config_faults === 'true' ||
+      env.SIMULATOR_FAULTS === 'true',
+    once: argv.includes('--once') || env.npm_config_once === 'true',
+    ephemeral: argv.includes('--ephemeral') || env.npm_config_ephemeral === 'true',
+  };
 }
 
 function toRad(deg: number): number {
@@ -139,32 +155,67 @@ export function advanceBusAlongRoute(bus: BusSimState, speedKmh: number, interva
   }
 }
 
-type SendStatus = 'processed' | 'duplicate_ignored' | 'out_of_order_archived' | 'failed';
+export type SendStatus =
+  | 'processed'
+  | 'duplicate_ignored'
+  | 'out_of_order_archived'
+  | 'persisted_pending_recovery'
+  | 'validation_rejected'
+  | 'failed';
 
-async function sendTelemetry(
+export async function sendTelemetry(
   apiUrl: string,
   cred: DeviceCredential,
-  payload: TelemetryIngestInput,
-): Promise<{ status: SendStatus; code: number }> {
-  try {
-    const res = await fetch(`${apiUrl}/api/v1/telemetry/ingest`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Device-Id': cred.deviceUid,
-        'X-Device-Key': cred.apiKey,
-      },
-      body: JSON.stringify(payload),
-    });
-    const json = (await res.json().catch(() => ({}))) as { data?: { status?: string } };
-    if (!res.ok) {
-      return { status: 'failed', code: res.status };
+  payload: TelemetryIngestInput | Record<string, unknown>,
+  options?: { maxRetries?: number; baseDelayMs?: number },
+): Promise<{ status: SendStatus; code: number; attempts: number }> {
+  const maxRetries = options?.maxRetries ?? 2;
+  const baseDelayMs = options?.baseDelayMs ?? 200;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const res = await fetch(`${apiUrl}/api/v1/telemetry/ingest`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Device-Id': cred.deviceUid,
+          'X-Device-Key': cred.apiKey,
+        },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json().catch(() => ({}))) as { data?: { status?: string } };
+
+      if (res.status === 400 || res.status === 422) {
+        return { status: 'validation_rejected', code: res.status, attempts: attempt + 1 };
+      }
+
+      // Transient server / gateway errors: retry with exponential backoff + jitter
+      if (res.status >= 500 || res.status === 429) {
+        if (attempt < maxRetries) {
+          const jitter = Math.floor(Math.random() * 50);
+          await new Promise((r) => setTimeout(r, baseDelayMs * 2 ** attempt + jitter));
+          continue;
+        }
+        return { status: 'failed', code: res.status, attempts: attempt + 1 };
+      }
+
+      if (!res.ok) {
+        return { status: 'failed', code: res.status, attempts: attempt + 1 };
+      }
+
+      const status = (json?.data?.status ?? 'processed') as SendStatus;
+      return { status, code: res.status, attempts: attempt + 1 };
+    } catch {
+      if (attempt < maxRetries) {
+        const jitter = Math.floor(Math.random() * 50);
+        await new Promise((r) => setTimeout(r, baseDelayMs * 2 ** attempt + jitter));
+        continue;
+      }
+      return { status: 'failed', code: 0, attempts: attempt + 1 };
     }
-    const status = (json?.data?.status ?? 'processed') as SendStatus;
-    return { status, code: res.status };
-  } catch {
-    return { status: 'failed', code: 0 };
   }
+
+  return { status: 'failed', code: 0, attempts: maxRetries + 1 };
 }
 
 function isPidAlive(pid: number): boolean {
@@ -223,17 +274,22 @@ async function saveState(statePath: string, buses: BusSimState[]): Promise<void>
 async function main() {
   const apiUrl = process.env.SIMULATOR_API_URL || 'http://127.0.0.1:4000';
   const intervalMs = Number(process.env.SIMULATOR_INTERVAL_MS || 5000);
-  const enableFaults = process.argv.includes('--faults');
-  const once = process.argv.includes('--once');
+  const { enableFaults, once, ephemeral } = parseSimulatorFlags();
 
-  const lockPath = path.join(rootDir, '.simulator.lock');
-  const statePath = path.join(rootDir, '.simulator-state.json');
-  const releaseLock = once ? async () => {} : await acquireLock(lockPath);
+  const lockPath = path.resolve(
+    process.env.SIMULATOR_LOCK_PATH || path.join(rootDir, '.simulator.lock'),
+  );
+  const statePath = path.resolve(
+    process.env.SIMULATOR_STATE_PATH || path.join(rootDir, '.simulator-state.json'),
+  );
+  const releaseLock = once || ephemeral ? async () => {} : await acquireLock(lockPath);
 
-  const keysPath = path.join(rootDir, '.simulator-keys.json');
+  const keysPath = path.resolve(
+    process.env.SIMULATOR_KEYS_PATH || path.join(rootDir, '.simulator-keys.json'),
+  );
   const raw = await fs.readFile(keysPath, 'utf8');
   const parsed = JSON.parse(raw) as { devices: DeviceCredential[] };
-  const savedState = await loadState(statePath);
+  const savedState = ephemeral ? {} : await loadState(statePath);
 
   const routeWaypointsMap = new Map(AHMEDABAD_SYNTHETIC_ROUTES.map((r) => [r.code, r.waypoints]));
 
@@ -276,9 +332,11 @@ async function main() {
       fleetTotal: buses.length,
       attempted: 0,
       succeeded: 0,
+      pendingRecovery: 0,
       skippedOffline: 0,
       duplicate: 0,
       outOfOrder: 0,
+      rejectedInvalid: 0,
       failed: 0,
     };
 
@@ -345,8 +403,10 @@ async function main() {
         metrics.attempted++;
         const res = await sendTelemetry(apiUrl, bus.cred, payload);
         if (res.status === 'processed') metrics.succeeded++;
+        else if (res.status === 'persisted_pending_recovery') metrics.pendingRecovery++;
         else if (res.status === 'duplicate_ignored') metrics.duplicate++;
         else if (res.status === 'out_of_order_archived') metrics.outOfOrder++;
+        else if (res.status === 'validation_rejected') metrics.rejectedInvalid++;
         else metrics.failed++;
 
         if (enableFaults && bus.cred.fleetNumber === 'BUS-TP-011' && globalTick % 12 === 5) {
@@ -361,22 +421,48 @@ async function main() {
 
           if (dupRes.status === 'duplicate_ignored') metrics.duplicate++;
           else if (dupRes.status === 'processed') metrics.succeeded++;
+          else if (dupRes.status === 'persisted_pending_recovery') metrics.pendingRecovery++;
           else metrics.failed++;
 
           if (oooRes.status === 'out_of_order_archived') metrics.outOfOrder++;
           else if (oooRes.status === 'processed') metrics.succeeded++;
+          else if (oooRes.status === 'persisted_pending_recovery') metrics.pendingRecovery++;
           else metrics.failed++;
 
           console.log(
             `[Fault Injection] ${bus.cred.fleetNumber} dup=${dupRes.status}, out_of_order=${oooRes.status}`,
           );
         }
+
+        if (enableFaults && bus.cred.fleetNumber === 'BUS-TP-015' && globalTick % 16 === 8) {
+          metrics.attempted++;
+          const badRes = await sendTelemetry(
+            apiUrl,
+            bus.cred,
+            {
+              recordedAt: new Date().toISOString(),
+              seq: bus.seq,
+              latitude: 199.9,
+              longitude: 72.57,
+              speedKmh: -10,
+              heading: 90,
+            },
+            { maxRetries: 0 },
+          );
+          if (badRes.status === 'validation_rejected') metrics.rejectedInvalid++;
+          else metrics.failed++;
+          console.log(
+            `[Fault Injection] ${bus.cred.fleetNumber} invalid-coord probe status=${badRes.status} (${badRes.code})`,
+          );
+        }
       }),
     );
 
-    await saveState(statePath, buses);
+    if (!ephemeral) {
+      await saveState(statePath, buses);
+    }
     console.log(
-      `[Tick ${globalTick}] attempted=${metrics.attempted} succeeded=${metrics.succeeded} skippedOffline=${metrics.skippedOffline} duplicate=${metrics.duplicate} outOfOrder=${metrics.outOfOrder} failed=${metrics.failed} (fleet=${metrics.fleetTotal})`,
+      `[Tick ${globalTick}] attempted=${metrics.attempted} succeeded=${metrics.succeeded} pendingRecovery=${metrics.pendingRecovery} skippedOffline=${metrics.skippedOffline} duplicate=${metrics.duplicate} outOfOrder=${metrics.outOfOrder} rejectedInvalid=${metrics.rejectedInvalid} failed=${metrics.failed} (fleet=${metrics.fleetTotal})`,
     );
   };
 
@@ -389,7 +475,9 @@ async function main() {
 
   const shutdown = async () => {
     clearInterval(timer);
-    await saveState(statePath, buses).catch(() => {});
+    if (!ephemeral) {
+      await saveState(statePath, buses).catch(() => {});
+    }
     await releaseLock();
     console.log('[TransitPulse Simulator] Stopped cleanly.');
     process.exit(0);

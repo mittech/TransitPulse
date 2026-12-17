@@ -60,13 +60,12 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
     if (statusFilter) params.set('status', statusFilter);
     const res = await apiFetch<{ data: TripItem[] }>(`/api/v1/trips?${params.toString()}`);
     setTrips(res.data);
-    if (
-      res.data.length > 0 &&
-      (!selectedTripId || !res.data.some((t) => t.id === selectedTripId))
-    ) {
-      setSelectedTripId(res.data[0].id);
-    }
-  }, [busFilter, routeFilter, statusFilter, selectedTripId]);
+    setSelectedTripId((curr) => {
+      if (res.data.length === 0) return null;
+      if (curr && res.data.some((t) => t.id === curr)) return curr;
+      return res.data[0].id;
+    });
+  }, [busFilter, routeFilter, statusFilter]);
 
   useEffect(() => {
     void loadTrips();
@@ -97,19 +96,25 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
     const segments: [number, number][][] = [];
     let currentSeg: [number, number][] = [];
     let excludedGaps = 0;
+    let lastValidPt: TripTelemetryResponse['points'][number] | null = null;
 
     for (let i = 0; i < chronological.length; i++) {
       const pt = chronological[i];
       if (pt.isOutOfOrder) continue;
 
-      if (currentSeg.length === 0) {
+      if (currentSeg.length === 0 || !lastValidPt) {
         currentSeg.push([pt.latitude, pt.longitude]);
+        lastValidPt = pt;
         continue;
       }
 
-      const prevPt = chronological[i - 1];
-      const dtSec = (Date.parse(pt.recordedAt) - Date.parse(prevPt.recordedAt)) / 1000;
-      const distM = haversineMeters(prevPt.latitude, prevPt.longitude, pt.latitude, pt.longitude);
+      const dtSec = (Date.parse(pt.recordedAt) - Date.parse(lastValidPt.recordedAt)) / 1000;
+      const distM = haversineMeters(
+        lastValidPt.latitude,
+        lastValidPt.longitude,
+        pt.latitude,
+        pt.longitude,
+      );
       const impliedKmh = dtSec > 0 ? (distM / dtSec) * 3.6 : Infinity;
 
       if (dtSec <= 0 || dtSec > 120 || distM > 2000 || impliedKmh > 130) {
@@ -119,6 +124,7 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
       } else {
         currentSeg.push([pt.latitude, pt.longitude]);
       }
+      lastValidPt = pt;
     }
 
     if (currentSeg.length >= 1) segments.push(currentSeg);

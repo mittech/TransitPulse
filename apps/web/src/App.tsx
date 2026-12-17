@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -23,14 +23,27 @@ import {
 import { SIMULATION_DISCLAIMER } from '@transitpulse/shared';
 import { TransitProvider, useTransit } from './context/TransitContext';
 import { LoginView } from './components/LoginView';
-import { OverviewPage } from './pages/OverviewPage';
-import { LiveTrackingPage } from './pages/LiveTrackingPage';
-import { FleetPage } from './pages/FleetPage';
-import { DevicesPage } from './pages/DevicesPage';
-import { RoutesPage } from './pages/RoutesPage';
-import { TripsPage } from './pages/TripsPage';
-import { AlertsPage } from './pages/AlertsPage';
-import { AuditLogsPage } from './pages/AuditLogsPage';
+
+const OverviewPage = lazy(() =>
+  import('./pages/OverviewPage').then((m) => ({ default: m.OverviewPage })),
+);
+const LiveTrackingPage = lazy(() =>
+  import('./pages/LiveTrackingPage').then((m) => ({ default: m.LiveTrackingPage })),
+);
+const FleetPage = lazy(() => import('./pages/FleetPage').then((m) => ({ default: m.FleetPage })));
+const DevicesPage = lazy(() =>
+  import('./pages/DevicesPage').then((m) => ({ default: m.DevicesPage })),
+);
+const RoutesPage = lazy(() =>
+  import('./pages/RoutesPage').then((m) => ({ default: m.RoutesPage })),
+);
+const TripsPage = lazy(() => import('./pages/TripsPage').then((m) => ({ default: m.TripsPage })));
+const AlertsPage = lazy(() =>
+  import('./pages/AlertsPage').then((m) => ({ default: m.AlertsPage })),
+);
+const AuditLogsPage = lazy(() =>
+  import('./pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage })),
+);
 
 type NavKey = 'overview' | 'live' | 'fleet' | 'devices' | 'routes' | 'trips' | 'alerts' | 'audit';
 
@@ -348,29 +361,37 @@ const ControlRoomShell: React.FC = () => {
         </aside>
 
         <main className="flex-1 min-w-0 min-h-0 overflow-hidden">
-          {activeNav === 'overview' && (
-            <OverviewPage
-              onNavigateLive={() => navigateTo('live')}
-              onSelectBusAndGoLive={(busId) => {
-                setSelectedBusId(busId);
-                navigateTo('live');
-              }}
-            />
-          )}
-          {activeNav === 'live' && (
-            <LiveTrackingPage
-              onOpenTripHistory={(busId) => {
-                setTripBusId(busId);
-                navigateTo('trips');
-              }}
-            />
-          )}
-          {activeNav === 'fleet' && <FleetPage />}
-          {activeNav === 'devices' && <DevicesPage />}
-          {activeNav === 'routes' && <RoutesPage />}
-          {activeNav === 'trips' && <TripsPage initialBusId={tripBusId} />}
-          {activeNav === 'alerts' && <AlertsPage />}
-          {activeNav === 'audit' && user.role === 'ADMIN' && <AuditLogsPage />}
+          <Suspense
+            fallback={
+              <div className="h-full flex items-center justify-center bg-[#090D16] text-slate-400 text-xs font-mono">
+                Loading control module...
+              </div>
+            }
+          >
+            {activeNav === 'overview' && (
+              <OverviewPage
+                onNavigateLive={() => navigateTo('live')}
+                onSelectBusAndGoLive={(busId) => {
+                  setSelectedBusId(busId);
+                  navigateTo('live');
+                }}
+              />
+            )}
+            {activeNav === 'live' && (
+              <LiveTrackingPage
+                onOpenTripHistory={(busId) => {
+                  setTripBusId(busId);
+                  navigateTo('trips');
+                }}
+              />
+            )}
+            {activeNav === 'fleet' && <FleetPage />}
+            {activeNav === 'devices' && <DevicesPage />}
+            {activeNav === 'routes' && <RoutesPage />}
+            {activeNav === 'trips' && <TripsPage initialBusId={tripBusId} />}
+            {activeNav === 'alerts' && <AlertsPage />}
+            {activeNav === 'audit' && user.role === 'ADMIN' && <AuditLogsPage />}
+          </Suspense>
         </main>
       </div>
     </div>
