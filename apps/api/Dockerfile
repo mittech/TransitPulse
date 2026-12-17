@@ -12,8 +12,9 @@ RUN npm ci --ignore-scripts
 COPY packages/shared packages/shared
 COPY apps/api packages/api
 
-RUN npm run db:generate --workspace=@transitpulse/api && \
-    npm run build --workspace=@transitpulse/shared && \
+RUN npm run build --workspace=@transitpulse/shared && \
+    test -f packages/shared/dist/index.js && \
+    npm run db:generate --workspace=@transitpulse/api && \
     npm run build --workspace=@transitpulse/api
 
 FROM node:22-alpine AS runner

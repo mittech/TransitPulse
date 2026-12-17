@@ -54,6 +54,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Build @transitpulse/shared
+        run: |
+          npm run build --workspace=@transitpulse/shared
+          test -f packages/shared/dist/index.js
+          test -f packages/shared/dist/index.d.ts
+
       - name: Generate Prisma client
         run: npm run db:generate --workspace=@transitpulse/api
 

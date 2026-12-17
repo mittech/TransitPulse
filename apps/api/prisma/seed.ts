@@ -241,7 +241,8 @@ export async function runSeed(
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const prisma = new PrismaClient();
-  runSeed(prisma)
+  const writeKeysFile = process.env.SEED_WRITE_KEYS_FILE !== 'false';
+  runSeed(prisma, { writeSimulatorKeysFile: writeKeysFile })
     .then(async () => {
       console.log('Seed completed: 3 users, 5 routes, 35+ stops, 20 buses, 20 devices.');
       await prisma.$disconnect();

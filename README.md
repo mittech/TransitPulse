@@ -100,23 +100,25 @@ sequenceDiagram
    docker compose up -d
    ```
 
-3. **Install dependencies and generate Prisma client**
+3. **Install dependencies, build `@transitpulse/shared`, and generate Prisma client**
    ```powershell
    npm ci
-   npm run db:generate --workspace=@transitpulse/api
+   npm run build --workspace=@transitpulse/shared
+   npm run db:generate
    ```
 
-4. **Build shared contracts, backend, frontend, and simulator**
-   ```powershell
-   npm run build
-   ```
-
-5. **Run migrations & seed synthetic Ahmedabad dataset**
+4. **Run migrations & seed synthetic Ahmedabad dataset**
+   *(Requires `@transitpulse/shared/dist/index.js`; `npm run db:seed` builds `@transitpulse/shared` automatically before seeding.)*
    ```powershell
    npm run db:migrate
    npm run db:seed
    ```
    Seeding writes `.simulator-keys.json` strictly for local simulator runs (test harnesses pass `{ writeSimulatorKeysFile: false }` so simulator keys are never clobbered).
+
+5. **Build all workspaces (API, Web, Simulator)**
+   ```powershell
+   npm run build
+   ```
 
 6. **Start the live stack (three terminals)**
    ```powershell

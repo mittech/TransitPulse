@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx src/runner.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "npm --prefix ../.. run build --workspace=@transitpulse/shared && tsc -p tsconfig.json",
     "start": "node dist/runner.js"
   },
   "dependencies": {
