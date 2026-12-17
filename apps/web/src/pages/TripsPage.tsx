@@ -318,6 +318,7 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
               <button
                 key={t.id}
                 type="button"
+                data-testid={`trip-card-${t.id}`}
                 onClick={() => setSelectedTripId(t.id)}
                 className={`w-full text-left p-3.5 hover:bg-slate-800/40 transition-colors ${
                   selectedTripId === t.id ? 'bg-sky-500/10 border-l-2 border-sky-500' : ''
@@ -347,7 +348,10 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
 
         <div className="lg:col-span-8 rounded-xl border border-slate-800 bg-[#0D1424] flex flex-col overflow-hidden">
           {selectedTrip && (
-            <div className="px-4 py-2.5 border-b border-slate-800 bg-slate-900/50 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono">
+            <div
+              data-testid="trip-summary-metrics"
+              className="px-4 py-2.5 border-b border-slate-800 bg-slate-900/50 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono"
+            >
               <div className="flex flex-wrap items-center gap-4 text-slate-300">
                 <span className="flex items-center gap-1.5 font-semibold text-slate-100">
                   <RouteIcon className="w-3.5 h-3.5 text-sky-400" />
@@ -446,7 +450,10 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
               onChange={(e) => setCursorIndex(Number(e.target.value))}
               className="flex-1 accent-sky-500 min-w-[120px]"
             />
-            <div className="font-mono text-[11px] text-slate-300 tabular-nums">
+            <div
+              data-testid="trip-replay-readout"
+              className="font-mono text-[11px] text-slate-300 tabular-nums"
+            >
               {currentPoint
                 ? `${new Date(currentPoint.recordedAt).toLocaleTimeString('en-IN')} · ${currentPoint.speedKmh.toFixed(1)} km/h`
                 : 'No telemetry recorded yet'}
