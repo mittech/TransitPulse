@@ -1,27 +1,28 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import type { PrismaClient } from '@prisma/client';
-import { UserRoleSchema } from '@transitpulse/shared';
+import { UserRoleSchema, safePlainText } from '@transitpulse/shared';
 import { requireRole } from '../../common/middleware/auth.js';
 import { validate } from '../../common/middleware/validate.js';
 import { hashPassword } from '../../common/crypto.js';
 import { NotFoundError } from '../../common/errors.js';
 import type { Redis } from 'ioredis';
 import type { RedisKeys } from '../../infrastructure/redis.js';
+import type { RealtimePublisher } from '../../infrastructure/realtime.js';
 import type { AuditService } from '../audit/audit.service.js';
 
 const CreateUserSchema = z
   .object({
     email: z.string().email(),
     password: z.string().min(8).max(128),
-    fullName: z.string().min(2).max(100),
+    fullName: safePlainText(2, 100),
     role: UserRoleSchema,
   })
   .strict();
 
 const UpdateUserSchema = z
   .object({
-    fullName: z.string().min(2).max(100).optional(),
+    fullName: safePlainText(2, 100).optional(),
     role: UserRoleSchema.optional(),
     isActive: z.boolean().optional(),
   })
@@ -34,6 +35,7 @@ export function createUsersRouter(
   redis: Redis,
   keys: RedisKeys,
   auditService: AuditService,
+  realtime?: RealtimePublisher,
 ): Router {
   const router = Router();
 
@@ -122,6 +124,10 @@ export function createUsersRouter(
             where: { userId: existing.id, revokedAt: null },
             data: { revokedAt: new Date() },
           });
+          realtime?.disconnectUser(
+            existing.id,
+            req.body.isActive === false ? 'ACCOUNT_INACTIVE' : 'ROLE_CHANGED',
+          );
         }
         await redis.del(keys.userStatus(existing.id));
 

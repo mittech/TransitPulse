@@ -4,7 +4,7 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import { TripStatusSchema } from '@transitpulse/shared';
 import { requireRole } from '../../common/middleware/auth.js';
 import { validate } from '../../common/middleware/validate.js';
-import { NotFoundError } from '../../common/errors.js';
+import { ConflictError, NotFoundError } from '../../common/errors.js';
 import type { AuditService } from '../audit/audit.service.js';
 
 const TripsQuerySchema = z.object({
@@ -76,6 +76,15 @@ export function createTripsRouter(prisma: PrismaClient, auditService: AuditServi
     validate({ body: CreateTripSchema }),
     async (req, res, next) => {
       try {
+        if (req.body.status === 'IN_PROGRESS') {
+          const activeExisting = await prisma.trip.findFirst({
+            where: { busId: req.body.busId, status: 'IN_PROGRESS' },
+            select: { id: true },
+          });
+          if (activeExisting) {
+            throw new ConflictError('Bus already has an active IN_PROGRESS trip');
+          }
+        }
         const created = await prisma.trip.create({
           data: {
             busId: req.body.busId,
@@ -140,27 +149,32 @@ export function createTripsRouter(prisma: PrismaClient, auditService: AuditServi
           SELECT ST_AsGeoJSON(geom) AS geojson FROM routes WHERE id = ${trip.routeId}::uuid
         `);
 
-        const points = await prisma.telemetryPoint.findMany({
-          where: { tripId: trip.id },
-          orderBy: { recordedAt: 'asc' },
-          take: q.limit,
-          select: {
-            id: true,
-            seq: true,
-            recordedAt: true,
-            latitude: true,
-            longitude: true,
-            speedKmh: true,
-            heading: true,
-            h3Res8: true,
-            isOutOfOrder: true,
-          },
-        });
+        const [points, totalPoints] = await Promise.all([
+          prisma.telemetryPoint.findMany({
+            where: { tripId: trip.id },
+            orderBy: { recordedAt: 'asc' },
+            take: q.limit,
+            select: {
+              id: true,
+              seq: true,
+              recordedAt: true,
+              latitude: true,
+              longitude: true,
+              speedKmh: true,
+              heading: true,
+              h3Res8: true,
+              isOutOfOrder: true,
+            },
+          }),
+          prisma.telemetryPoint.count({ where: { tripId: trip.id } }),
+        ]);
 
         res.json({
           data: {
             trip,
             plannedGeometry: routeGeom[0] ? JSON.parse(routeGeom[0].geojson) : null,
+            totalPoints,
+            truncated: totalPoints > points.length,
             points: points.map((p) => ({
               ...p,
               id: p.id.toString(),

@@ -8,6 +8,7 @@ import {
   type TelemetryIngestInput,
 } from '@transitpulse/shared';
 import { getEnv } from '../../config/env.js';
+import { logger } from '../../config/logger.js';
 import { ValidationError } from '../../common/errors.js';
 import type { AuthenticatedDevice } from '../../common/middleware/auth.js';
 import type { LuaScriptRunner, RedisKeys } from '../../infrastructure/redis.js';
@@ -17,7 +18,8 @@ import type { AlertEngineService } from '../alerts/alert-engine.service.js';
 import { H3_PRIMARY_RESOLUTION } from '../heatmap/heatmap.service.js';
 
 export interface IngestResult {
-  status: 'processed' | 'duplicate_ignored' | 'out_of_order_archived';
+  status:
+    'processed' | 'duplicate_ignored' | 'out_of_order_archived' | 'persisted_pending_recovery';
   reason?: string;
   busId: string;
   fleetNumber: string;
@@ -25,6 +27,37 @@ export interface IngestResult {
   connectivity?: 'ONLINE' | 'OFFLINE';
   alertsTriggered?: number;
   distanceExcluded?: boolean;
+  outboxId?: string;
+  recoveredFromOutbox?: boolean;
+}
+
+interface OutboxPayload {
+  device: AuthenticatedDevice;
+  telemetry: TelemetryIngestInput;
+  recordedIso: string;
+  nowIso: string;
+  stepDist: number;
+  distanceExcluded: boolean;
+}
+
+interface OutboxRowRecord {
+  id: bigint;
+  telemetry_point_id: bigint;
+  bus_id: string;
+  device_id: string;
+  trip_id: string | null;
+  h3_res8: string;
+  payload: OutboxPayload;
+  attempts: number;
+  status?: string;
+}
+
+export interface OutboxStats {
+  pending: number;
+  processing: number;
+  processed: number;
+  failed: number;
+  oldestPendingAgeSeconds: number | null;
 }
 
 export interface StepDistanceEvaluation {
@@ -204,50 +237,128 @@ export class TrackingService {
     };
   }
 
-  private async insertPoint(
+  private async readPreviousLiveContext(
+    busId: string,
+    liveKey: string,
+  ): Promise<{
+    prevRecordedAtMs: number;
+    prevSeq: number;
+    prevLat: number | null;
+    prevLng: number | null;
+  }> {
+    try {
+      const currentLive = await this.redis.hmget(
+        liveKey,
+        'lastRecordedAt',
+        'seq',
+        'latitude',
+        'longitude',
+      );
+      const [prevRecordedAtStr, prevSeqStr, prevLatStr, prevLngStr] = currentLive;
+      return {
+        prevRecordedAtMs: prevRecordedAtStr ? Date.parse(prevRecordedAtStr) : NaN,
+        prevSeq: prevSeqStr ? Number(prevSeqStr) : -1,
+        prevLat: prevLatStr ? Number(prevLatStr) : null,
+        prevLng: prevLngStr ? Number(prevLngStr) : null,
+      };
+    } catch (err) {
+      logger.warn(
+        { err, busId },
+        'Redis live read failed during ingest; falling back to PostgreSQL latest point',
+      );
+      const latest = await this.prisma.telemetryPoint.findFirst({
+        where: { busId, isOutOfOrder: false },
+        orderBy: { recordedAt: 'desc' },
+        select: { recordedAt: true, seq: true, latitude: true, longitude: true },
+      });
+      if (!latest) {
+        return { prevRecordedAtMs: NaN, prevSeq: -1, prevLat: null, prevLng: null };
+      }
+      return {
+        prevRecordedAtMs: latest.recordedAt.getTime(),
+        prevSeq: Number(latest.seq),
+        prevLat: latest.latitude,
+        prevLng: latest.longitude,
+      };
+    }
+  }
+
+  private async insertPointWithOutbox(
     device: AuthenticatedDevice,
     tripId: string | null,
     h3Index: string,
     payload: TelemetryIngestInput,
     recordedAtDate: Date,
+    recordedIso: string,
+    nowIso: string,
     distEval: StepDistanceEvaluation,
-  ): Promise<bigint | null> {
-    const inserted = await this.prisma.$queryRaw<{ id: bigint }[]>(Prisma.sql`
-      INSERT INTO telemetry_points (
-        bus_id, device_id, trip_id, seq, recorded_at,
-        latitude, longitude, location, speed_kmh, heading, h3_res8, is_out_of_order, raw_meta
-      )
-      VALUES (
-        ${device.busId}::uuid,
-        ${device.deviceId}::uuid,
-        ${tripId}::uuid,
-        ${BigInt(payload.seq)},
-        ${recordedAtDate},
-        ${payload.latitude},
-        ${payload.longitude},
-        ST_SetSRID(ST_MakePoint(${payload.longitude}::double precision, ${payload.latitude}::double precision), 4326),
-        ${payload.speedKmh},
-        ${payload.heading},
-        ${h3Index},
-        false,
-        ${JSON.stringify({
-          accuracyMeters: payload.accuracyMeters ?? null,
-          ignition: payload.ignition ?? true,
-          ...(distEval.distanceExcluded
-            ? {
-                distanceExcluded: true,
-                jumpMeters: distEval.jumpMeters,
-                impliedKmh: distEval.impliedKmh,
-                excludeReason: distEval.excludeReason,
-              }
-            : {}),
-        })}::jsonb
-      )
-      ON CONFLICT (device_id, recorded_at) DO NOTHING
-      RETURNING id
-    `);
+  ): Promise<{ pointId: bigint; outboxId: bigint } | null> {
+    const outboxPayload: OutboxPayload = {
+      device,
+      telemetry: payload,
+      recordedIso,
+      nowIso,
+      stepDist: distEval.stepDist,
+      distanceExcluded: distEval.distanceExcluded,
+    };
 
-    return inserted[0]?.id ?? null;
+    const inserted = await this.prisma.$queryRaw<{ point_id: bigint; outbox_id: bigint }[]>(
+      Prisma.sql`
+        WITH ins_pt AS (
+          INSERT INTO telemetry_points (
+            bus_id, device_id, trip_id, seq, recorded_at,
+            latitude, longitude, location, speed_kmh, heading, h3_res8, is_out_of_order, raw_meta
+          )
+          VALUES (
+            ${device.busId}::uuid,
+            ${device.deviceId}::uuid,
+            ${tripId}::uuid,
+            ${BigInt(payload.seq)},
+            ${recordedAtDate},
+            ${payload.latitude},
+            ${payload.longitude},
+            ST_SetSRID(ST_MakePoint(${payload.longitude}::double precision, ${payload.latitude}::double precision), 4326),
+            ${payload.speedKmh},
+            ${payload.heading},
+            ${h3Index},
+            false,
+            ${JSON.stringify({
+              accuracyMeters: payload.accuracyMeters ?? null,
+              ignition: payload.ignition ?? true,
+              ...(distEval.distanceExcluded
+                ? {
+                    distanceExcluded: true,
+                    jumpMeters: distEval.jumpMeters,
+                    impliedKmh: distEval.impliedKmh,
+                    excludeReason: distEval.excludeReason,
+                  }
+                : {}),
+            })}::jsonb
+          )
+          ON CONFLICT (device_id, recorded_at) DO NOTHING
+          RETURNING id, bus_id, device_id, trip_id, h3_res8
+        ),
+        ins_outbox AS (
+          INSERT INTO telemetry_outbox (
+            telemetry_point_id, bus_id, device_id, trip_id, h3_res8,
+            payload, status, attempts, next_attempt_at
+          )
+          SELECT
+            id, bus_id, device_id, trip_id, h3_res8,
+            ${JSON.stringify(outboxPayload)}::jsonb,
+            'PROCESSING'::"OutboxStatus",
+            0,
+            CURRENT_TIMESTAMP
+          FROM ins_pt
+          RETURNING id, telemetry_point_id
+        )
+        SELECT ins_outbox.telemetry_point_id AS point_id, ins_outbox.id AS outbox_id
+        FROM ins_outbox
+      `,
+    );
+
+    if (inserted.length === 0) return null;
+    return { pointId: inserted[0].point_id, outboxId: inserted[0].outbox_id };
   }
 
   private async promoteLiveState(
@@ -290,48 +401,257 @@ export class TrackingService {
     );
   }
 
-  private async updateRelationalState(
+  private async updateRelationalAndMarkOutboxProcessed(
+    outboxId: bigint,
     device: AuthenticatedDevice,
     tripId: string | null,
     h3Index: string,
     payload: TelemetryIngestInput,
     nowDate: Date,
     stepDist: number,
-  ): Promise<void> {
-    const dbUpdates: Promise<unknown>[] = [
-      this.prisma.bus.update({
-        where: { id: device.busId },
-        data: {
-          connectivityStatus: 'ONLINE',
-          lastSeenAt: nowDate,
-          lastLatitude: payload.latitude,
-          lastLongitude: payload.longitude,
-          lastSpeedKmh: payload.speedKmh,
-          lastHeading: payload.heading,
-          lastH3Index: h3Index,
-        },
-      }),
-      this.prisma.gpsDevice.update({
-        where: { id: device.deviceId },
-        data: { lastHeartbeatAt: nowDate },
-      }),
-    ];
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.$queryRaw<{ id: bigint }[]>(Prisma.sql`
+        UPDATE telemetry_outbox
+        SET
+          status = 'PROCESSED'::"OutboxStatus",
+          processed_at = CURRENT_TIMESTAMP,
+          last_error = NULL,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = ${outboxId} AND status <> 'PROCESSED'::"OutboxStatus"
+        RETURNING id
+      `);
 
-    if (tripId) {
-      dbUpdates.push(
-        this.prisma.$executeRaw(Prisma.sql`
-          UPDATE trips
-          SET
-            point_count = point_count + 1,
-            distance_meters = distance_meters + ${stepDist},
-            max_speed_kmh = GREATEST(max_speed_kmh, ${payload.speedKmh}),
-            updated_at = CURRENT_TIMESTAMP
-          WHERE id = ${tripId}::uuid
-        `),
+      if (claimed.length === 0) {
+        return false;
+      }
+
+      await Promise.all([
+        tx.bus.update({
+          where: { id: device.busId },
+          data: {
+            connectivityStatus: 'ONLINE',
+            lastSeenAt: nowDate,
+            lastLatitude: payload.latitude,
+            lastLongitude: payload.longitude,
+            lastSpeedKmh: payload.speedKmh,
+            lastHeading: payload.heading,
+            lastH3Index: h3Index,
+          },
+        }),
+        tx.gpsDevice.update({
+          where: { id: device.deviceId },
+          data: { lastHeartbeatAt: nowDate },
+        }),
+        ...(tripId
+          ? [
+              tx.$executeRaw(Prisma.sql`
+                UPDATE trips
+                SET
+                  point_count = point_count + 1,
+                  distance_meters = distance_meters + ${stepDist},
+                  max_speed_kmh = GREATEST(max_speed_kmh, ${payload.speedKmh}),
+                  updated_at = CURRENT_TIMESTAMP
+                WHERE id = ${tripId}::uuid
+              `),
+            ]
+          : []),
+      ]);
+
+      return true;
+    });
+  }
+
+  private async markOutboxOutOfOrderRace(
+    outboxId: bigint,
+    pointId: bigint,
+    tripId: string | null,
+  ): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.$queryRaw<{ id: bigint }[]>(Prisma.sql`
+        UPDATE telemetry_outbox
+        SET
+          status = 'PROCESSED'::"OutboxStatus",
+          processed_at = CURRENT_TIMESTAMP,
+          last_error = NULL,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = ${outboxId} AND status <> 'PROCESSED'::"OutboxStatus"
+        RETURNING id
+      `);
+      if (claimed.length === 0) return;
+
+      await tx.$executeRaw(Prisma.sql`
+        UPDATE telemetry_points
+        SET
+          is_out_of_order = true,
+          raw_meta = COALESCE(raw_meta, '{}'::jsonb) || '{"distanceExcluded":true,"excludeReason":"out_of_order_race"}'::jsonb
+        WHERE id = ${pointId}
+      `);
+      if (tripId) {
+        await tx.trip.update({
+          where: { id: tripId },
+          data: { pointCount: { increment: 1 } },
+        });
+      }
+    });
+  }
+
+  private async scheduleOutboxRetry(
+    outboxId: bigint,
+    busId: string,
+    currentAttempts: number,
+    err: unknown,
+  ): Promise<{ nextAttempts: number; failed: boolean }> {
+    const env = getEnv();
+    const nextAttempts = currentAttempts + 1;
+    const failed = nextAttempts >= env.OUTBOX_MAX_ATTEMPTS;
+    const backoffMs = Math.min(60_000, 1000 * 2 ** Math.min(currentAttempts, 6));
+    const errMsg = (err instanceof Error ? err.message : String(err)).slice(0, 1000);
+
+    await this.prisma.$executeRaw(Prisma.sql`
+      UPDATE telemetry_outbox
+      SET
+        status = ${failed ? 'FAILED' : 'PENDING'}::"OutboxStatus",
+        attempts = ${nextAttempts},
+        next_attempt_at = CURRENT_TIMESTAMP + (${backoffMs} * INTERVAL '1 millisecond'),
+        last_error = ${errMsg},
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = ${outboxId} AND status <> 'PROCESSED'::"OutboxStatus"
+    `);
+
+    logger.error(
+      {
+        err,
+        outboxId: outboxId.toString(),
+        busId,
+        attempts: nextAttempts,
+        maxAttempts: env.OUTBOX_MAX_ATTEMPTS,
+        backoffMs: failed ? null : backoffMs,
+        status: failed ? 'FAILED' : 'PENDING',
+      },
+      failed
+        ? 'Telemetry outbox entry exceeded max retry attempts and transitioned to FAILED'
+        : 'Telemetry Redis/downstream processing failed; scheduled outbox exponential backoff retry',
+    );
+
+    return { nextAttempts, failed };
+  }
+
+  private async executeOutboxPipeline(params: {
+    outboxId: bigint;
+    pointId: bigint;
+    device: AuthenticatedDevice;
+    tripId: string | null;
+    h3Index: string;
+    payload: TelemetryIngestInput;
+    recordedIso: string;
+    nowIso: string;
+    nowDate: Date;
+    stepDist: number;
+    distanceExcluded: boolean;
+    recoveredFromOutbox?: boolean;
+  }): Promise<IngestResult> {
+    const liveKey = this.keys.busLive(params.device.busId);
+    const luaResult = await this.promoteLiveState(
+      liveKey,
+      params.device,
+      params.tripId,
+      params.h3Index,
+      params.payload,
+      params.recordedIso,
+      params.nowIso,
+    );
+
+    if (luaResult[0] === -1) {
+      // Check whether this exact event ALREADY promoted Redis prior to a crash vs lost a race to a newer ping
+      const stored = await this.redis.hmget(liveKey, 'lastRecordedAt', 'seq');
+      const alreadyPromotedSelf =
+        stored[0] === params.recordedIso && Number(stored[1]) === params.payload.seq;
+
+      if (!alreadyPromotedSelf) {
+        await this.markOutboxOutOfOrderRace(params.outboxId, params.pointId, params.tripId);
+        return {
+          status: 'out_of_order_archived',
+          reason: 'older_than_live_timestamp',
+          busId: params.device.busId,
+          fleetNumber: params.device.fleetNumber,
+          h3Index: params.h3Index,
+        };
+      }
+    }
+
+    const applied = await this.updateRelationalAndMarkOutboxProcessed(
+      params.outboxId,
+      params.device,
+      params.tripId,
+      params.h3Index,
+      params.payload,
+      params.nowDate,
+      params.stepDist,
+    );
+
+    if (!applied) {
+      return {
+        status: 'duplicate_ignored',
+        reason: 'already_processed',
+        busId: params.device.busId,
+        fleetNumber: params.device.fleetNumber,
+      };
+    }
+
+    const recordedAtDate = new Date(params.recordedIso);
+    let alertsTriggered = 0;
+    try {
+      const alerts = await this.alertEngine.evaluateAndDispatch({
+        busId: params.device.busId,
+        fleetNumber: params.device.fleetNumber,
+        routeId: params.device.routeId,
+        routeCode: params.device.routeCode,
+        tripId: params.tripId,
+        latitude: params.payload.latitude,
+        longitude: params.payload.longitude,
+        speedKmh: params.payload.speedKmh,
+        maxSpeedKmh: params.device.maxSpeedKmh,
+        deviationThresholdMeters: params.device.deviationThresholdMeters,
+        recordedAt: recordedAtDate,
+      });
+      alertsTriggered = alerts.length;
+    } catch (alertErr) {
+      logger.warn(
+        { err: alertErr, busId: params.device.busId, outboxId: params.outboxId.toString() },
+        'Alert evaluation failed after telemetry outbox completion',
       );
     }
 
-    await Promise.all(dbUpdates);
+    if (luaResult[0] !== -1) {
+      try {
+        await this.publishRealtime(
+          params.device,
+          params.tripId,
+          params.h3Index,
+          params.payload,
+          params.recordedIso,
+          params.nowIso,
+          luaResult,
+        );
+      } catch (rtErr) {
+        logger.warn(
+          { err: rtErr, busId: params.device.busId, outboxId: params.outboxId.toString() },
+          'Realtime broadcast failed after telemetry outbox completion',
+        );
+      }
+    }
+
+    return {
+      status: 'processed',
+      busId: params.device.busId,
+      fleetNumber: params.device.fleetNumber,
+      h3Index: params.h3Index,
+      connectivity: 'ONLINE',
+      alertsTriggered,
+      ...(params.distanceExcluded ? { distanceExcluded: true } : {}),
+      ...(params.recoveredFromOutbox ? { recoveredFromOutbox: true } : {}),
+    };
   }
 
   private async publishRealtime(
@@ -405,14 +725,217 @@ export class TrackingService {
     this.realtime.emitBus(device.busId, SOCKET_EVENTS.BUS_TELEMETRY, livePayload);
   }
 
+  private async handleExistingPointOnDuplicate(
+    device: AuthenticatedDevice,
+    recordedAtDate: Date,
+    dedupKey: string,
+  ): Promise<IngestResult> {
+    const existing = await this.prisma.$queryRaw<
+      Array<OutboxRowRecord & { is_out_of_order: boolean }>
+    >(Prisma.sql`
+      SELECT
+        o.id,
+        o.telemetry_point_id,
+        o.bus_id,
+        o.device_id,
+        o.trip_id,
+        o.h3_res8,
+        o.payload,
+        o.attempts,
+        o.status::text AS status,
+        pt.is_out_of_order
+      FROM telemetry_points pt
+      LEFT JOIN telemetry_outbox o ON o.telemetry_point_id = pt.id
+      WHERE pt.device_id = ${device.deviceId}::uuid
+        AND pt.recorded_at = ${recordedAtDate}
+      LIMIT 1
+    `);
+
+    const row = existing[0];
+    if (!row || !row.id || row.status === 'PROCESSED' || row.is_out_of_order) {
+      return {
+        status: 'duplicate_ignored',
+        reason: 'timestamp_already_recorded',
+        busId: device.busId,
+        fleetNumber: device.fleetNumber,
+      };
+    }
+
+    // Telemetry was durably persisted in PostgreSQL, but Redis/downstream processing failed previously.
+    const claimed = await this.prisma.$queryRaw<{ id: bigint }[]>(Prisma.sql`
+      UPDATE telemetry_outbox
+      SET status = 'PROCESSING'::"OutboxStatus", updated_at = CURRENT_TIMESTAMP
+      WHERE id = ${row.id} AND status <> 'PROCESSED'::"OutboxStatus"
+      RETURNING id
+    `);
+
+    if (claimed.length === 0) {
+      return {
+        status: 'duplicate_ignored',
+        reason: 'timestamp_already_recorded',
+        busId: device.busId,
+        fleetNumber: device.fleetNumber,
+      };
+    }
+
+    const outboxPayload = row.payload;
+    try {
+      const recovered = await this.executeOutboxPipeline({
+        outboxId: row.id,
+        pointId: row.telemetry_point_id,
+        device: outboxPayload.device ?? device,
+        tripId: row.trip_id,
+        h3Index: row.h3_res8,
+        payload: outboxPayload.telemetry,
+        recordedIso: outboxPayload.recordedIso,
+        nowIso: new Date().toISOString(),
+        nowDate: new Date(),
+        stepDist: Number(outboxPayload.stepDist ?? 0),
+        distanceExcluded: Boolean(outboxPayload.distanceExcluded),
+        recoveredFromOutbox: true,
+      });
+      return recovered;
+    } catch (err) {
+      await this.scheduleOutboxRetry(row.id, device.busId, row.attempts ?? 0, err);
+      await this.redis.del(dedupKey).catch(() => {});
+      return {
+        status: 'persisted_pending_recovery',
+        reason: 'redis_processing_deferred_to_outbox',
+        busId: device.busId,
+        fleetNumber: device.fleetNumber,
+        h3Index: row.h3_res8,
+        outboxId: row.id.toString(),
+      };
+    }
+  }
+
+  async processPendingOutboxBatch(): Promise<{
+    claimed: number;
+    processed: number;
+    retried: number;
+    failed: number;
+  }> {
+    const env = getEnv();
+    const dueRows = await this.prisma.$queryRaw<OutboxRowRecord[]>(Prisma.sql`
+      WITH due AS (
+        SELECT id
+        FROM telemetry_outbox
+        WHERE
+          (status = 'PENDING'::"OutboxStatus" AND next_attempt_at <= CURRENT_TIMESTAMP)
+          OR (status = 'PROCESSING'::"OutboxStatus" AND updated_at <= CURRENT_TIMESTAMP - INTERVAL '30 seconds')
+        ORDER BY created_at ASC
+        LIMIT ${env.OUTBOX_BATCH_SIZE}
+        FOR UPDATE SKIP LOCKED
+      )
+      UPDATE telemetry_outbox o
+      SET
+        status = 'PROCESSING'::"OutboxStatus",
+        updated_at = CURRENT_TIMESTAMP
+      FROM due
+      WHERE o.id = due.id
+      RETURNING o.id, o.telemetry_point_id, o.bus_id, o.device_id, o.trip_id, o.h3_res8, o.payload, o.attempts
+    `);
+
+    let processed = 0;
+    let retried = 0;
+    let failed = 0;
+
+    for (const row of dueRows) {
+      const p = row.payload;
+      try {
+        await this.executeOutboxPipeline({
+          outboxId: row.id,
+          pointId: row.telemetry_point_id,
+          device: p.device,
+          tripId: row.trip_id,
+          h3Index: row.h3_res8,
+          payload: p.telemetry,
+          recordedIso: p.recordedIso,
+          nowIso: new Date().toISOString(),
+          nowDate: new Date(),
+          stepDist: Number(p.stepDist ?? 0),
+          distanceExcluded: Boolean(p.distanceExcluded),
+          recoveredFromOutbox: true,
+        });
+        processed += 1;
+      } catch (err) {
+        const outcome = await this.scheduleOutboxRetry(row.id, row.bus_id, row.attempts, err);
+        if (outcome.failed) {
+          failed += 1;
+        } else {
+          retried += 1;
+        }
+      }
+    }
+
+    return { claimed: dueRows.length, processed, retried, failed };
+  }
+
+  async getOutboxStats(): Promise<OutboxStats> {
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        status: string;
+        cnt: bigint;
+        oldest_pending_age_sec: number | null;
+      }>
+    >(Prisma.sql`
+      SELECT
+        status::text AS status,
+        COUNT(*) AS cnt,
+        EXTRACT(
+          EPOCH FROM (
+            CURRENT_TIMESTAMP -
+            MIN(created_at) FILTER (WHERE status IN ('PENDING'::"OutboxStatus", 'PROCESSING'::"OutboxStatus"))
+          )
+        )::double precision AS oldest_pending_age_sec
+      FROM telemetry_outbox
+      GROUP BY status
+    `);
+
+    const stats: OutboxStats = {
+      pending: 0,
+      processing: 0,
+      processed: 0,
+      failed: 0,
+      oldestPendingAgeSeconds: null,
+    };
+
+    for (const r of rows) {
+      const count = Number(r.cnt);
+      if (r.status === 'PENDING') stats.pending = count;
+      else if (r.status === 'PROCESSING') stats.processing = count;
+      else if (r.status === 'PROCESSED') stats.processed = count;
+      else if (r.status === 'FAILED') stats.failed = count;
+
+      if (r.oldest_pending_age_sec !== null && Number.isFinite(r.oldest_pending_age_sec)) {
+        const rounded = Math.max(0, Math.round(r.oldest_pending_age_sec));
+        stats.oldestPendingAgeSeconds =
+          stats.oldestPendingAgeSeconds === null
+            ? rounded
+            : Math.max(stats.oldestPendingAgeSeconds, rounded);
+      }
+    }
+
+    return stats;
+  }
+
   async ingest(device: AuthenticatedDevice, payload: TelemetryIngestInput): Promise<IngestResult> {
     const nowMs = Date.now();
     const recordedAtDate = this.validateTimestamps(payload.recordedAt, nowMs);
     const recordedAtMs = recordedAtDate.getTime();
 
-    // 1. Fast Redis Deduplication on (deviceId, seq)
+    // 1. Fast Redis Deduplication on (deviceId, seq), failing open to PostgreSQL UNIQUE guard if Redis is down
     const dedupKey = this.keys.ingestDedup(device.deviceId, payload.seq);
-    const dedupAcquired = await this.redis.set(dedupKey, '1', 'EX', 300, 'NX');
+    let dedupAcquired: string | null = 'SKIPPED_REDIS_UNAVAILABLE';
+    try {
+      dedupAcquired = await this.redis.set(dedupKey, '1', 'EX', 300, 'NX');
+    } catch (err) {
+      logger.warn(
+        { err, deviceId: device.deviceId, seq: payload.seq },
+        'Redis dedup check failed; falling back to PostgreSQL duplicate constraint',
+      );
+    }
+
     if (!dedupAcquired) {
       return {
         status: 'duplicate_ignored',
@@ -433,23 +956,14 @@ export class TrackingService {
       });
       const tripId = activeTrip?.id ?? null;
 
-      // 2. Check existing Redis live timestamp for out-of-order detection
+      // 2. Check existing Redis live timestamp (or PG fallback) for out-of-order detection
       const liveKey = this.keys.busLive(device.busId);
-      const currentLive = await this.redis.hmget(
-        liveKey,
-        'lastRecordedAt',
-        'seq',
-        'latitude',
-        'longitude',
-      );
-      const [prevRecordedAtStr, prevSeqStr, prevLatStr, prevLngStr] = currentLive;
-      const prevRecordedAtMs = prevRecordedAtStr ? Date.parse(prevRecordedAtStr) : NaN;
-      const prevSeq = prevSeqStr ? Number(prevSeqStr) : -1;
+      const prevCtx = await this.readPreviousLiveContext(device.busId, liveKey);
 
       const isOutOfOrder =
-        !Number.isNaN(prevRecordedAtMs) &&
-        (recordedAtMs < prevRecordedAtMs ||
-          (recordedAtMs === prevRecordedAtMs && payload.seq <= prevSeq));
+        !Number.isNaN(prevCtx.prevRecordedAtMs) &&
+        (recordedAtMs < prevCtx.prevRecordedAtMs ||
+          (recordedAtMs === prevCtx.prevRecordedAtMs && payload.seq <= prevCtx.prevSeq));
 
       if (isOutOfOrder) {
         return await this.archiveOutOfOrder(device, tripId, h3Index, payload, recordedAtDate);
@@ -457,106 +971,61 @@ export class TrackingService {
 
       // 3. Evaluate validated segment distance against previous chronological live coordinate
       const distEval = evaluateValidatedSegmentDistance({
-        prevLat: prevLatStr ? Number(prevLatStr) : null,
-        prevLng: prevLngStr ? Number(prevLngStr) : null,
-        prevRecordedAtMs,
+        prevLat: prevCtx.prevLat,
+        prevLng: prevCtx.prevLng,
+        prevRecordedAtMs: prevCtx.prevRecordedAtMs,
         nextLat: payload.latitude,
         nextLng: payload.longitude,
         nextRecordedAtMs: recordedAtMs,
       });
 
-      // 4. Durable DB insert with duplicate backstop BEFORE live promotion
-      const insertedId = await this.insertPoint(
+      const nowDate = new Date(nowMs);
+      const nowIso = nowDate.toISOString();
+      const recordedIso = recordedAtDate.toISOString();
+
+      // 4. Atomic PostgreSQL CTE: persist telemetry_points + telemetry_outbox BEFORE Redis promotion
+      const inserted = await this.insertPointWithOutbox(
         device,
         tripId,
         h3Index,
         payload,
         recordedAtDate,
-        distEval,
-      );
-      if (insertedId === null) {
-        return {
-          status: 'duplicate_ignored',
-          reason: 'timestamp_already_recorded',
-          busId: device.busId,
-          fleetNumber: device.fleetNumber,
-        };
-      }
-
-      // 5. Atomic Redis Lua: Live state + 20s TTL + Online Set + H3 Res-8 Counters
-      const nowIso = new Date(nowMs).toISOString();
-      const recordedIso = recordedAtDate.toISOString();
-      const luaResult = await this.promoteLiveState(
-        liveKey,
-        device,
-        tripId,
-        h3Index,
-        payload,
         recordedIso,
         nowIso,
+        distEval,
       );
 
-      if (luaResult[0] === -1) {
-        // Concurrent race caught atomically in Lua: mark archived row out-of-order and do not regress live state
-        await this.prisma.$executeRaw(Prisma.sql`
-          UPDATE telemetry_points
-          SET
-            is_out_of_order = true,
-            raw_meta = COALESCE(raw_meta, '{}'::jsonb) || '{"distanceExcluded":true,"excludeReason":"out_of_order_race"}'::jsonb
-          WHERE id = ${insertedId}
-        `);
-        if (tripId) {
-          await this.prisma.trip.update({
-            where: { id: tripId },
-            data: { pointCount: { increment: 1 } },
-          });
-        }
+      if (!inserted) {
+        return await this.handleExistingPointOnDuplicate(device, recordedAtDate, dedupKey);
+      }
+
+      // 5. Execute Redis Lua live promotion, atomic PG relational/outbox commit, alerts & Socket.IO
+      try {
+        return await this.executeOutboxPipeline({
+          outboxId: inserted.outboxId,
+          pointId: inserted.pointId,
+          device,
+          tripId,
+          h3Index,
+          payload,
+          recordedIso,
+          nowIso,
+          nowDate,
+          stepDist: distEval.stepDist,
+          distanceExcluded: distEval.distanceExcluded,
+        });
+      } catch (downstreamErr) {
+        await this.scheduleOutboxRetry(inserted.outboxId, device.busId, 0, downstreamErr);
+        await this.redis.del(dedupKey).catch(() => {});
         return {
-          status: 'out_of_order_archived',
-          reason: 'older_than_live_timestamp',
+          status: 'persisted_pending_recovery',
+          reason: 'redis_processing_deferred_to_outbox',
           busId: device.busId,
           fleetNumber: device.fleetNumber,
           h3Index,
+          outboxId: inserted.outboxId.toString(),
         };
       }
-
-      // 6. Update authoritative bus snapshot, device heartbeat, and trip metrics in PostgreSQL
-      await this.updateRelationalState(
-        device,
-        tripId,
-        h3Index,
-        payload,
-        new Date(nowMs),
-        distEval.stepDist,
-      );
-
-      // 7. Evaluate Overspeed & PostGIS Route Deviation rules (with incident grouping & auto-recovery)
-      const alerts = await this.alertEngine.evaluateAndDispatch({
-        busId: device.busId,
-        fleetNumber: device.fleetNumber,
-        routeId: device.routeId,
-        routeCode: device.routeCode,
-        tripId,
-        latitude: payload.latitude,
-        longitude: payload.longitude,
-        speedKmh: payload.speedKmh,
-        maxSpeedKmh: device.maxSpeedKmh,
-        deviationThresholdMeters: device.deviationThresholdMeters,
-        recordedAt: recordedAtDate,
-      });
-
-      // 8. Broadcast Socket.IO events
-      await this.publishRealtime(device, tripId, h3Index, payload, recordedIso, nowIso, luaResult);
-
-      return {
-        status: 'processed',
-        busId: device.busId,
-        fleetNumber: device.fleetNumber,
-        h3Index,
-        connectivity: 'ONLINE',
-        alertsTriggered: alerts.length,
-        ...(distEval.distanceExcluded ? { distanceExcluded: true } : {}),
-      };
     } catch (err) {
       await this.redis.del(dedupKey).catch(() => {});
       throw err;
@@ -580,12 +1049,18 @@ export class TrackingService {
 
     if (buses.length === 0) return [];
 
-    const onlineSet = new Set(await this.redis.smembers(this.keys.busesOnline()));
-    const pipeline = this.redis.pipeline();
-    for (const b of buses) {
-      pipeline.hgetall(this.keys.busLive(b.id));
+    let onlineSet = new Set<string>();
+    let redisResults: Array<[Error | null, unknown]> | null = null;
+    try {
+      onlineSet = new Set(await this.redis.smembers(this.keys.busesOnline()));
+      const pipeline = this.redis.pipeline();
+      for (const b of buses) {
+        pipeline.hgetall(this.keys.busLive(b.id));
+      }
+      redisResults = await pipeline.exec();
+    } catch (err) {
+      logger.warn({ err }, 'Redis snapshot read failed; falling back to PostgreSQL bus state');
     }
-    const redisResults = await pipeline.exec();
 
     const list: LiveBusState[] = [];
     buses.forEach((b, idx) => {
@@ -647,7 +1122,7 @@ export class TrackingService {
           distanceMeters: true,
         },
       }),
-      this.redis.hlen(this.keys.h3Counts()),
+      this.redis.hlen(this.keys.h3Counts()).catch(() => 0),
     ]);
 
     const onlineBuses = buses.filter((b) => b.status === 'ONLINE');

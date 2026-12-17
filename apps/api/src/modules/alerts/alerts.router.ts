@@ -7,6 +7,7 @@ import {
   AlertStatusSchema,
   AlertTypeSchema,
   SOCKET_EVENTS,
+  safePlainText,
 } from '@transitpulse/shared';
 import { requireRole } from '../../common/middleware/auth.js';
 import { validate } from '../../common/middleware/validate.js';
@@ -29,7 +30,7 @@ const AlertsQuerySchema = z.object({
 
 const ResolveBodySchema = z
   .object({
-    resolutionNote: z.string().max(500).optional(),
+    resolutionNote: safePlainText(0, 500).optional(),
   })
   .strict();
 

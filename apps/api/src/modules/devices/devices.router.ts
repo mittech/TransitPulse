@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { PrismaClient } from '@prisma/client';
 import type { Redis } from 'ioredis';
-import { DeviceStatusSchema } from '@transitpulse/shared';
+import { DeviceStatusSchema, safePlainText } from '@transitpulse/shared';
 import { getEnv } from '../../config/env.js';
 import { generateDeviceApiKey, hashDeviceApiKey } from '../../common/crypto.js';
 import { requireRole } from '../../common/middleware/auth.js';
@@ -13,8 +13,8 @@ import type { AuditService } from '../audit/audit.service.js';
 
 const CreateDeviceSchema = z
   .object({
-    deviceUid: z.string().min(3).max(40),
-    firmwareVersion: z.string().min(2).max(40).default('SIM-v1.0.0'),
+    deviceUid: safePlainText(3, 40),
+    firmwareVersion: safePlainText(2, 40).default('SIM-v1.0.0'),
     busId: z.string().uuid().nullable().optional(),
   })
   .strict();
@@ -22,7 +22,7 @@ const CreateDeviceSchema = z
 const UpdateDeviceSchema = z
   .object({
     status: DeviceStatusSchema.optional(),
-    firmwareVersion: z.string().min(2).max(40).optional(),
+    firmwareVersion: safePlainText(2, 40).optional(),
     busId: z.string().uuid().nullable().optional(),
   })
   .strict();

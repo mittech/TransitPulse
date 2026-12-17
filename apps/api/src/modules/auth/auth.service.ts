@@ -218,8 +218,15 @@ export class AuthService {
     rawRefreshToken: string | undefined,
     userId: string,
     role: string,
-    meta: AuthContextMeta,
+    meta: AuthContextMeta & { accessJti?: string; accessExp?: number },
   ) {
+    if (meta.accessJti) {
+      const remainingSec = meta.accessExp
+        ? Math.max(60, Math.ceil(meta.accessExp - Date.now() / 1000))
+        : 900;
+      await this.redis.set(this.keys.revokedJti(meta.accessJti), '1', 'EX', remainingSec);
+    }
+
     if (rawRefreshToken) {
       const tokenHash = sha256Hex(rawRefreshToken);
       const existing = await this.prisma.refreshToken.findUnique({ where: { tokenHash } });

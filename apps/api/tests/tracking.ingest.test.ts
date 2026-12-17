@@ -12,7 +12,7 @@ describe('GPS Ingestion, Deduplication & Out-of-Order Handling', () => {
   });
 
   afterAll(async () => {
-    await env.cleanup();
+    await (env as TestEnv | undefined)?.cleanup();
   });
 
   it('rejects missing or invalid device credentials', async () => {

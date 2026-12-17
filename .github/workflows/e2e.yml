@@ -40,7 +40,8 @@ jobs:
       JWT_ACCESS_SECRET: ci_e2e_access_secret_minimum_32_characters_long
       JWT_REFRESH_SECRET: ci_e2e_refresh_secret_minimum_32_characters_long
       DEVICE_KEY_PEPPER: ci_e2e_device_pepper_minimum_32_characters_long
-      CORS_ORIGIN: http://localhost:5173
+      CORS_ORIGIN: http://localhost:5173,http://127.0.0.1:5173
+      E2E_BASE_URL: http://127.0.0.1:5173
       SIMULATOR_API_URL: http://127.0.0.1:4000
 
     steps:
@@ -54,17 +55,26 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Build @transitpulse/shared
+        run: |
+          npm run build --workspace=@transitpulse/shared
+          test -f packages/shared/dist/index.js
+          test -f packages/shared/dist/index.d.ts
+
+      - name: Generate Prisma client
+        run: npm run db:generate --workspace=@transitpulse/api
+
+      - name: Run database migrations
+        run: npm run db:migrate
+
+      - name: Seed synthetic Ahmedabad data
+        run: npm run db:seed
+
+      - name: Build all workspaces
+        run: npm run build
+
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
-
-      - name: Generate Prisma client, migrate & seed
-        run: |
-          npm run db:generate --workspace=@transitpulse/api
-          npm run db:migrate
-          npm run db:seed
-
-      - name: Build shared contracts & API
-        run: npm run build --workspace=@transitpulse/shared && npm run build --workspace=@transitpulse/api
 
       - name: Start API, Simulator, and Web app
         run: |
@@ -72,7 +82,7 @@ jobs:
           nohup npm run dev:sim -- --faults > sim.log 2>&1 &
           nohup npm run dev:web -- --host 127.0.0.1 --port 5173 > web.log 2>&1 &
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:4000/api/v1/health/ready >/dev/null && curl -fsS http://127.0.0.1:5173 >/dev/null; then
+            if curl -fsS http://127.0.0.1:4000/api/v1/health/ready | grep -q '"status":"ready"' && curl -fsS http://127.0.0.1:5173 >/dev/null && grep -q '\[Tick 1\]' sim.log; then
               echo "Stack ready"
               exit 0
             fi
@@ -91,3 +101,15 @@ jobs:
           name: playwright-report
           path: tests/e2e/playwright-report/
           retention-days: 14
+
+      - name: Upload E2E Failure Artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure-artifacts
+          path: |
+            tests/e2e/test-results/
+            api.log
+            sim.log
+            web.log
+          retention-days: 7

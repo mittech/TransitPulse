@@ -2,6 +2,16 @@ import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { AHMEDABAD_CENTER, type HeatmapCell, type LiveBusState } from '@transitpulse/shared';
 import type { AlertItem, RouteItem } from '../types/models';
+import {
+  buildBusMarkerNode,
+  buildHexCountBadgeNode,
+  buildHexPopupNode,
+  buildHexTooltipNode,
+  buildStopNumberNode,
+  buildTerminalBadgeNode,
+  buildTextElement,
+  sanitizeHexColor,
+} from '../utils/safeDom';
 
 interface LiveMapCanvasProps {
   buses: LiveBusState[];
@@ -41,26 +51,9 @@ function buildBusIcon(bus: LiveBusState, state: MarkerVisualState, isSelected: b
     OFFLINE: { color: '#94A3B8', badge: 'OFF' },
   };
   const { color, badge } = palette[state];
-  const ring = isSelected ? 'box-shadow: 0 0 0 3px rgba(56,189,248,0.95);' : '';
-  const badgeHtml = badge
-    ? `<span style="margin-left:3px;padding:0 3px;border-radius:2px;background:${color};color:#080D17;font-weight:700;font-size:8px;">${badge}</span>`
-    : '';
-
-  const html = `
-    <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);">
-      <div style="width:28px;height:28px;border-radius:9999px;background:#090E1A;border:2px solid ${color};display:flex;align-items:center;justify-content:center;${ring}">
-        <svg width="14" height="14" viewBox="0 0 24 24" style="transform:rotate(${bus.heading}deg);transition:transform 0.4s linear;">
-          <path d="M12 2L19 20L12 16L5 20L12 2Z" fill="${color}" />
-        </svg>
-      </div>
-      <span style="margin-top:2px;padding:1px 4px;border-radius:3px;background:rgba(8,13,23,0.92);border:1px solid ${color};color:#f1f5f9;font-family:JetBrains Mono,monospace;font-size:9px;white-space:nowrap;display:inline-flex;align-items:center;">
-        ${bus.fleetNumber.replace('BUS-', '')}${badgeHtml}
-      </span>
-    </div>
-  `;
 
   return L.divIcon({
-    html,
+    html: buildBusMarkerNode(bus, color, badge, isSelected),
     className: '',
     iconSize: [30, 38],
     iconAnchor: [0, 0],
@@ -189,24 +182,27 @@ export const LiveMapCanvas: React.FC<LiveMapCanvasProps> = ({
 
     if (showRoutes) {
       for (const r of visibleRoutes) {
+        const safeColor = sanitizeHexColor(r.colorHex);
         const latLngs: [number, number][] = r.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
         if (showDeviationBuffer) {
           L.polyline(latLngs, {
-            color: r.colorHex,
+            color: safeColor,
             weight: 22,
             opacity: 0.16,
             lineCap: 'round',
           })
-            .bindTooltip(`${r.code} ±${r.deviationThresholdMeters}m corridor buffer`)
+            .bindTooltip(
+              buildTextElement(`${r.code} ±${r.deviationThresholdMeters}m corridor buffer`),
+            )
             .addTo(bufferLayer);
         }
 
         L.polyline(latLngs, {
-          color: r.colorHex,
+          color: safeColor,
           weight: 3.5,
           opacity: 0.78,
         })
-          .bindTooltip(`${r.code} · ${r.name}`, { sticky: true })
+          .bindTooltip(buildTextElement(`${r.code} · ${r.name}`), { sticky: true })
           .addTo(routesLayer);
 
         if (showStartEnd && latLngs.length >= 2) {
@@ -215,19 +211,19 @@ export const LiveMapCanvas: React.FC<LiveMapCanvasProps> = ({
           L.marker(start, {
             icon: L.divIcon({
               className: '',
-              html: `<div style="transform:translate(-50%,-50%);padding:2px 6px;border-radius:4px;background:#10B981;color:#052E16;font-family:JetBrains Mono,monospace;font-size:10px;font-weight:700;border:1px solid #ECFDF5;">START</div>`,
+              html: buildTerminalBadgeNode('START', '#10B981', '#052E16', '#ECFDF5'),
             }),
           })
-            .bindTooltip(`${r.code} Origin`)
+            .bindTooltip(buildTextElement(`${r.code} Origin`))
             .addTo(stopsLayer);
 
           L.marker(end, {
             icon: L.divIcon({
               className: '',
-              html: `<div style="transform:translate(-50%,-50%);padding:2px 6px;border-radius:4px;background:#BE123C;color:#FFF1F2;font-family:JetBrains Mono,monospace;font-size:10px;font-weight:700;border:1px solid #FFE4E6;">END</div>`,
+              html: buildTerminalBadgeNode('END', '#BE123C', '#FFF1F2', '#FFE4E6'),
             }),
           })
-            .bindTooltip(`${r.code} Terminal`)
+            .bindTooltip(buildTextElement(`${r.code} Terminal`))
             .addTo(stopsLayer);
         }
       }
@@ -239,10 +235,10 @@ export const LiveMapCanvas: React.FC<LiveMapCanvasProps> = ({
           L.marker([s.latitude, s.longitude], {
             icon: L.divIcon({
               className: '',
-              html: `<div style="transform:translate(-50%,-50%);width:18px;height:18px;border-radius:9999px;background:#0F172A;border:2px solid ${r.colorHex};color:#F8FAFC;font-family:JetBrains Mono,monospace;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;">${s.sequenceOrder}</div>`,
+              html: buildStopNumberNode(s.sequenceOrder, r.colorHex),
             }),
           })
-            .bindTooltip(`${r.code} Stop #${s.sequenceOrder}: ${s.name}`)
+            .bindTooltip(buildTextElement(`${r.code} Stop #${s.sequenceOrder}: ${s.name}`))
             .addTo(stopsLayer);
         }
       }
@@ -260,34 +256,17 @@ export const LiveMapCanvas: React.FC<LiveMapCanvasProps> = ({
       return;
     }
 
-    const buildPopupHtml = (cell: HeatmapCell) => {
+    const buildPopupEl = (cell: HeatmapCell) => {
       const hexBuses = busesRef.current.filter(
         (b) => b.status === 'ONLINE' && b.h3Index === cell.h3Index,
       );
-      const busListHtml =
-        hexBuses.length > 0
-          ? hexBuses
-              .map(
-                (b) =>
-                  `<div style="margin-top:2px;">• <strong>${b.fleetNumber}</strong> (${b.routeCode ?? '—'}) · ${b.speedKmh.toFixed(0)} km/h</div>`,
-              )
-              .join('')
-          : '<div style="color:#94a3b8;">Active in cell</div>';
-
-      return `
-        <div style="font-family:JetBrains Mono,monospace;font-size:11px;min-width:190px;">
-          <div style="color:#38BDF8;font-weight:700;">H3 Cell ${cell.h3Index}</div>
-          <div style="margin-top:2px;color:#e2e8f0;">Density: <strong>${cell.busCount}</strong> active bus${cell.busCount === 1 ? '' : 'es'}</div>
-          <div style="color:#94a3b8;font-size:10px;">Center: ${cell.center[0].toFixed(4)}, ${cell.center[1].toFixed(4)}</div>
-          <div style="margin-top:6px;border-top:1px solid #1e293b;padding-top:4px;">${busListHtml}</div>
-        </div>
-      `;
+      return buildHexPopupNode(cell, hexBuses);
     };
 
     const buildBadgeIcon = (count: number) =>
       L.divIcon({
         className: '',
-        html: `<div style="transform:translate(-50%,-50%);width:18px;height:18px;border-radius:9999px;background:rgba(8,13,23,0.9);border:1px solid rgba(255,255,255,0.5);color:#f8fafc;font-family:JetBrains Mono,monospace;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;">${count}</div>`,
+        html: buildHexCountBadgeNode(count),
       });
 
     const nextIds = new Set(heatmapCells.map((c) => c.h3Index));
@@ -301,12 +280,12 @@ export const LiveMapCanvas: React.FC<LiveMapCanvasProps> = ({
 
     for (const cell of heatmapCells) {
       const existing = heatEntriesRef.current.get(cell.h3Index);
-      const tooltipHtml = `<span style="font-family:JetBrains Mono,monospace;font-size:11px;">H3 ${cell.h3Index.slice(0, 9)} · <strong>${cell.busCount}</strong> bus${cell.busCount === 1 ? '' : 'es'}</span>`;
+      const tooltipEl = buildHexTooltipNode(cell.h3Index, cell.busCount);
 
       if (existing) {
         if (existing.count !== cell.busCount) {
           existing.polygon.setStyle(hexStyle(cell.busCount));
-          existing.polygon.setTooltipContent(tooltipHtml);
+          existing.polygon.setTooltipContent(tooltipEl);
           existing.badge.setIcon(buildBadgeIcon(cell.busCount));
           existing.count = cell.busCount;
         }
@@ -314,8 +293,8 @@ export const LiveMapCanvas: React.FC<LiveMapCanvasProps> = ({
       }
 
       const polygon = L.polygon(cell.boundary, hexStyle(cell.busCount))
-        .bindTooltip(tooltipHtml, { sticky: true })
-        .bindPopup(() => buildPopupHtml(cell))
+        .bindTooltip(tooltipEl, { sticky: true })
+        .bindPopup(() => buildPopupEl(cell))
         .addTo(heatLayer);
 
       const badge = L.marker(cell.center, {
@@ -404,6 +383,7 @@ export const LiveMapCanvas: React.FC<LiveMapCanvasProps> = ({
     <div className={`w-full h-full ${darkTiles ? 'tp-map-dark' : ''}`}>
       <div
         ref={containerRef}
+        role="region"
         className="w-full h-full"
         aria-label="Ahmedabad simulated transit live map"
       />

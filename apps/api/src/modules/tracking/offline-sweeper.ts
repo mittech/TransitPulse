@@ -64,19 +64,26 @@ export class OfflineSweeper {
             removedCells.push(prevHex);
           }
         }
+      }
+    }
 
-        const liveMeta = await this.redis.hmget(
-          this.keys.busLive(busId),
-          'fleetNumber',
-          'routeId',
-          'lastSeenAt',
-        );
+    if (transitionedOffline.length > 0) {
+      // Single batched PostgreSQL status update & single Redis HMGET pipeline (eliminates N+1 queries)
+      const metaPipe = this.redis.pipeline();
+      for (const busId of transitionedOffline) {
+        metaPipe.hmget(this.keys.busLive(busId), 'fleetNumber', 'routeId', 'lastSeenAt');
+      }
 
-        await this.prisma.bus.updateMany({
-          where: { id: busId },
+      const [metaResults] = await Promise.all([
+        metaPipe.exec(),
+        this.prisma.bus.updateMany({
+          where: { id: { in: transitionedOffline } },
           data: { connectivityStatus: 'OFFLINE' },
-        });
+        }),
+      ]);
 
+      transitionedOffline.forEach((busId, idx) => {
+        const liveMeta = (metaResults?.[idx]?.[1] as (string | null)[] | undefined) ?? [];
         this.realtime.emitAll(SOCKET_EVENTS.BUS_OFFLINE, {
           busId,
           fleetNumber: liveMeta[0] || busId,
@@ -84,7 +91,7 @@ export class OfflineSweeper {
           lastSeenAt: liveMeta[2] || new Date().toISOString(),
           reason: 'ttl_expired',
         });
-      }
+      });
     }
 
     if (updatedCells.length > 0 || removedCells.length > 0) {

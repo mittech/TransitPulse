@@ -30,6 +30,9 @@ const EnvSchema = z.object({
   DEFAULT_DEVIATION_THRESHOLD_METERS: z.coerce.number().positive().default(150),
   TELEMETRY_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
   TELEMETRY_RETENTION_INTERVAL_MS: z.coerce.number().int().min(1000).max(86400000).default(3600000),
+  OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().min(200).max(60000).default(2000),
+  OUTBOX_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(100).default(8),
+  OUTBOX_BATCH_SIZE: z.coerce.number().int().min(1).max(200).default(25),
 });
 
 export type AppEnv = z.infer<typeof EnvSchema>;

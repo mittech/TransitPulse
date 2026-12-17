@@ -1,0 +1,60 @@
+name: transitpulse-prod
+
+services:
+  postgres:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: transitpulse
+      POSTGRES_USER: transitpulse_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U transitpulse_admin -d transitpulse"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgresql://transitpulse_admin:${POSTGRES_PASSWORD}@postgres:5432/transitpulse?schema=public
+      REDIS_URL: redis://redis:6379/0
+      CORS_ORIGIN: ${CORS_ORIGIN:?Set CORS_ORIGIN}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET}
+      DEVICE_KEY_PEPPER: ${DEVICE_KEY_PEPPER:?Set DEVICE_KEY_PEPPER}
+    ports:
+      - "127.0.0.1:4000:4000"
+
+volumes:
+  postgres_data:
+  redis_data:

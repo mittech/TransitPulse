@@ -53,6 +53,18 @@ interface TransitContextValue {
 
 const TransitContext = createContext<TransitContextValue | null>(null);
 
+function parseJwtExpMs(token: string): number | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const json = JSON.parse(atob(base64)) as { exp?: unknown };
+    return typeof json.exp === 'number' ? json.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
 export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -163,6 +175,48 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
     });
     socketRef.current = socket;
 
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    let unmounted = false;
+
+    const scheduleProactiveRefresh = (jwtToken: string) => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      const expMs = parseJwtExpMs(jwtToken);
+      if (!expMs) return;
+      const delayMs = Math.max(10_000, expMs - Date.now() - 45_000);
+      refreshTimer = setTimeout(
+        () => {
+          void reauthenticateSocket();
+        },
+        Math.min(delayMs, 2_147_483_647),
+      );
+    };
+
+    const reauthenticateSocket = async () => {
+      if (unmounted) return;
+      const refreshed = await refreshSession();
+      if (unmounted) return;
+      if (!refreshed) {
+        setAccessToken(null);
+        setUser(null);
+        socket.disconnect();
+        return;
+      }
+      socket.auth = { token: refreshed.accessToken };
+      scheduleProactiveRefresh(refreshed.accessToken);
+      if (socket.connected) {
+        socket.emit('auth:refresh', { token: refreshed.accessToken }, (ack?: { ok?: boolean }) => {
+          if (ack && ack.ok === false) {
+            socket.disconnect();
+            socket.connect();
+          }
+        });
+      } else {
+        socket.connect();
+      }
+    };
+
+    scheduleProactiveRefresh(token);
+
     socket.on('connect', () => {
       setWsStatus('connected');
       void refreshAllSnapshots();
@@ -172,8 +226,22 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setWsStatus('disconnected');
     });
 
-    socket.on('connect_error', () => {
+    socket.on('auth:expired', () => {
       setWsStatus('disconnected');
+      void reauthenticateSocket();
+    });
+
+    socket.on('connect_error', (err) => {
+      setWsStatus('disconnected');
+      if (
+        err?.message === 'TOKEN_EXPIRED' ||
+        err?.message === 'INVALID_TOKEN' ||
+        err?.message === 'SESSION_REVOKED' ||
+        err?.message === 'ACCOUNT_INACTIVE' ||
+        err?.message === 'UNAUTHORIZED'
+      ) {
+        void reauthenticateSocket();
+      }
     });
 
     socket.on(SOCKET_EVENTS.BUS_TELEMETRY, (payload: LiveBusState) => {
@@ -314,7 +382,10 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }, 30000);
 
     return () => {
+      unmounted = true;
+      if (refreshTimer) clearTimeout(refreshTimer);
       clearInterval(analyticsTimer);
+      socket.removeAllListeners();
       socket.disconnect();
       socketRef.current = null;
     };

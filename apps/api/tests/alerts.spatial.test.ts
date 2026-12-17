@@ -10,7 +10,7 @@ describe('Spatial Alerts (Incident Grouping, Auto-Recovery & PostGIS Deviation)'
   });
 
   afterAll(async () => {
-    await env.cleanup();
+    await (env as TestEnv | undefined)?.cleanup();
   });
 
   it('groups repeated violations into one active incident and auto-resolves after 2 compliant pings', async () => {

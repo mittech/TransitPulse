@@ -4,6 +4,8 @@ import { AHMEDABAD_SYNTHETIC_ROUTES } from '@transitpulse/shared';
 import {
   advanceBusAlongRoute,
   interpolateOnRoute,
+  parseSimulatorFlags,
+  sendTelemetry,
   type BusSimState,
 } from '../../simulator/src/runner.js';
 import { loginAs, setupTestEnv, type TestEnv } from './helpers/test-harness.js';
@@ -16,7 +18,7 @@ describe('Simulator Boundary, Offline Recovery & Cross-Endpoint Connectivity Con
   });
 
   afterAll(async () => {
-    await env.cleanup();
+    await (env as TestEnv | undefined)?.cleanup();
   });
 
   it('reverses smoothly at simulator route terminals without teleportation jumps', () => {
@@ -147,5 +149,80 @@ describe('Simulator Boundary, Offline Recovery & Cross-Endpoint Connectivity Con
     expect(liveCount).toBe(3);
     expect(afterHeat.body.data.totalOnlineBuses).toBe(3);
     expect(heatSum).toBe(3);
+
+    // GET /buses/:id should stay consistent with Redis live state for online buses
+    const bus1Detail = await request(env.ctx.app)
+      .get(`/api/v1/buses/${env.devices[1].busId}`)
+      .set(auth)
+      .expect(200);
+    expect(bus1Detail.body.data.connectivityStatus).toBe('ONLINE');
+
+    // PATCH /routes/:id should immediately invalidate cached deviceAuth limits
+    const bus1RouteId = bus1Detail.body.data.assignedRouteId as string;
+    await request(env.ctx.app)
+      .patch(`/api/v1/routes/${bus1RouteId}`)
+      .set(auth)
+      .send({ maxSpeedKmh: 75 })
+      .expect(200);
+    const cachedExists = await env.redis.exists(env.ctx.keys.deviceAuth(env.devices[1].deviceUid));
+    expect(cachedExists).toBe(0);
+
+    // POST /trips rejects creating a duplicate IN_PROGRESS trip on the same bus
+    const activeTripRes = await request(env.ctx.app)
+      .post('/api/v1/trips')
+      .set(auth)
+      .send({ busId: env.devices[1].busId, routeId: bus1RouteId, status: 'IN_PROGRESS' });
+    expect([201, 409]).toContain(activeTripRes.status);
+    if (activeTripRes.status === 201) {
+      await request(env.ctx.app)
+        .post('/api/v1/trips')
+        .set(auth)
+        .send({ busId: env.devices[1].busId, routeId: bus1RouteId, status: 'IN_PROGRESS' })
+        .expect(409);
+    }
+  });
+
+  it('parses --faults CLI & npm_config_faults flags and retries transient API failures with backoff', async () => {
+    expect(parseSimulatorFlags(['node', 'runner.ts', '--faults'], {})).toEqual({
+      enableFaults: true,
+      once: false,
+      ephemeral: false,
+    });
+    expect(parseSimulatorFlags(['node', 'runner.ts'], { npm_config_faults: 'true' })).toEqual({
+      enableFaults: true,
+      once: false,
+      ephemeral: false,
+    });
+
+    let calls = 0;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      calls++;
+      if (calls === 1) {
+        return new Response(JSON.stringify({ error: 'temporary' }), { status: 503 });
+      }
+      return new Response(JSON.stringify({ data: { status: 'processed' } }), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const result = await sendTelemetry(
+        'http://127.0.0.1:4000',
+        env.devices[2],
+        {
+          recordedAt: new Date().toISOString(),
+          seq: 101,
+          latitude: 23.025,
+          longitude: 72.571,
+          speedKmh: 35,
+          heading: 90,
+        },
+        { maxRetries: 2, baseDelayMs: 10 },
+      );
+      expect(calls).toBe(2);
+      expect(result.status).toBe('processed');
+      expect(result.attempts).toBe(2);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

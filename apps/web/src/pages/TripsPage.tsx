@@ -60,13 +60,12 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
     if (statusFilter) params.set('status', statusFilter);
     const res = await apiFetch<{ data: TripItem[] }>(`/api/v1/trips?${params.toString()}`);
     setTrips(res.data);
-    if (
-      res.data.length > 0 &&
-      (!selectedTripId || !res.data.some((t) => t.id === selectedTripId))
-    ) {
-      setSelectedTripId(res.data[0].id);
-    }
-  }, [busFilter, routeFilter, statusFilter, selectedTripId]);
+    setSelectedTripId((curr) => {
+      if (res.data.length === 0) return null;
+      if (curr && res.data.some((t) => t.id === curr)) return curr;
+      return res.data[0].id;
+    });
+  }, [busFilter, routeFilter, statusFilter]);
 
   useEffect(() => {
     void loadTrips();
@@ -97,19 +96,25 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
     const segments: [number, number][][] = [];
     let currentSeg: [number, number][] = [];
     let excludedGaps = 0;
+    let lastValidPt: TripTelemetryResponse['points'][number] | null = null;
 
     for (let i = 0; i < chronological.length; i++) {
       const pt = chronological[i];
       if (pt.isOutOfOrder) continue;
 
-      if (currentSeg.length === 0) {
+      if (currentSeg.length === 0 || !lastValidPt) {
         currentSeg.push([pt.latitude, pt.longitude]);
+        lastValidPt = pt;
         continue;
       }
 
-      const prevPt = chronological[i - 1];
-      const dtSec = (Date.parse(pt.recordedAt) - Date.parse(prevPt.recordedAt)) / 1000;
-      const distM = haversineMeters(prevPt.latitude, prevPt.longitude, pt.latitude, pt.longitude);
+      const dtSec = (Date.parse(pt.recordedAt) - Date.parse(lastValidPt.recordedAt)) / 1000;
+      const distM = haversineMeters(
+        lastValidPt.latitude,
+        lastValidPt.longitude,
+        pt.latitude,
+        pt.longitude,
+      );
       const impliedKmh = dtSec > 0 ? (distM / dtSec) * 3.6 : Infinity;
 
       if (dtSec <= 0 || dtSec > 120 || distM > 2000 || impliedKmh > 130) {
@@ -119,6 +124,7 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
       } else {
         currentSeg.push([pt.latitude, pt.longitude]);
       }
+      lastValidPt = pt;
     }
 
     if (currentSeg.length >= 1) segments.push(currentSeg);
@@ -312,6 +318,7 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
               <button
                 key={t.id}
                 type="button"
+                data-testid={`trip-card-${t.id}`}
                 onClick={() => setSelectedTripId(t.id)}
                 className={`w-full text-left p-3.5 hover:bg-slate-800/40 transition-colors ${
                   selectedTripId === t.id ? 'bg-sky-500/10 border-l-2 border-sky-500' : ''
@@ -341,7 +348,10 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
 
         <div className="lg:col-span-8 rounded-xl border border-slate-800 bg-[#0D1424] flex flex-col overflow-hidden">
           {selectedTrip && (
-            <div className="px-4 py-2.5 border-b border-slate-800 bg-slate-900/50 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono">
+            <div
+              data-testid="trip-summary-metrics"
+              className="px-4 py-2.5 border-b border-slate-800 bg-slate-900/50 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono"
+            >
               <div className="flex flex-wrap items-center gap-4 text-slate-300">
                 <span className="flex items-center gap-1.5 font-semibold text-slate-100">
                   <RouteIcon className="w-3.5 h-3.5 text-sky-400" />
@@ -440,7 +450,10 @@ export const TripsPage: React.FC<TripsPageProps> = ({ initialBusId }) => {
               onChange={(e) => setCursorIndex(Number(e.target.value))}
               className="flex-1 accent-sky-500 min-w-[120px]"
             />
-            <div className="font-mono text-[11px] text-slate-300 tabular-nums">
+            <div
+              data-testid="trip-replay-readout"
+              className="font-mono text-[11px] text-slate-300 tabular-nums"
+            >
               {currentPoint
                 ? `${new Date(currentPoint.recordedAt).toLocaleTimeString('en-IN')} · ${currentPoint.speedKmh.toFixed(1)} km/h`
                 : 'No telemetry recorded yet'}

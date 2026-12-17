@@ -14,7 +14,7 @@ describe('Security, RBAC Matrix, Refresh Rotation & Device Key Revocation', () =
   });
 
   afterAll(async () => {
-    await env.cleanup();
+    await (env as TestEnv | undefined)?.cleanup();
   });
 
   it('enforces RBAC across VIEWER, OPERATOR, and ADMIN roles', async () => {
